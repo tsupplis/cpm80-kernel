@@ -1,0 +1,5 @@
+; 64 KiB 8080 address space. The native entry keeps a copy for warm boots.
+ccpbase equ 0e400h
+dosbase equ ccpbase+0800h
+biobase equ dosbase+0e00h
+

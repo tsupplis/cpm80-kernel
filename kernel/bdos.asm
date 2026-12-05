@@ -24,7 +24,7 @@ test	equ	off
 	if	test
 	org	0dc00h
 	else
-	org	0800h
+	org	$+0800h
 	endif
 ;	bios value defined at end of module
 ;
@@ -1699,7 +1699,8 @@ diskwrite:	;(may enter here from seqdiskwrite above)
 		mvi c,2 ;mark as record count incremented
 	diskwr2:
 	;A has vrecord, C=2 if new block or new record#
-	dcr c! dcr c! jnz noupdate
+	; DRI 01: mark the FCB written on overwrites as well as extensions.
+	nop! nop! lxi h,0 ;preserve the distributed module layout
 		push psw ;save vrecord value
 		call getmodnum ;HL=.fcb(modnum), A=fcb(modnum)
 		;reset the file write flag to mark as written fcb

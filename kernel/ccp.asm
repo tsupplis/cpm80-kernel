@@ -17,7 +17,7 @@ testing	equ	false	;true if debugging
 	org	3400h
 bdosl	equ	$+800h		;bdos location
 	else
-	org	000h
+	org	$+000h
 bdosl	equ	$+800h		;bdos location
 	endif
 tran	equ	100h

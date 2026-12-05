@@ -1,0 +1,500 @@
+; CPMBOOT - optional 8086 system selector for the CP/M-86 boot loader.
+; Disk reader derived from the Digital Research second-stage loader.
+; Copyright (C) 1983, Digital Research
+
+dirbuf	equ	0800h
+trkbuf	equ	2800h
+
+	cseg
+	org	100h
+
+start:	mov	ax,cs
+	mov	ds,ax
+	mov	ss,ax
+	mov	sp,100h
+	call	getgeom
+	call	setdpt
+	call	initdir
+	mov	si,offset name80
+	mov	nameptr,si
+	call	finddir
+	jnz	probe86
+	inc	present
+probe86:
+	mov	nameptr,offset name86
+	call	finddir
+	jnz	choose
+	add	present,2
+choose:
+	mov	al,present
+	cmp	al,1
+	jz	boot80
+	cmp	al,2
+	jz	boot86
+	cmp	al,3
+	jz	showmenu
+	mov	si,offset missing
+	jmp	fatal
+showmenu:
+	mov	si,offset menu
+	call	puts
+readkey:
+	xor	ah,ah
+	int	16h
+	cmp	al,'1'
+	jz	boot80
+	cmp	al,'2'
+	jnz	readkey
+boot86:
+	mov	nameptr,offset name86
+	mov	msgptr,offset msg86
+	jmps	selected
+boot80:
+	mov	nameptr,offset name80
+	mov	msgptr,offset msg80
+selected:
+	mov	entry,2500h
+	call	trysys
+	mov	si,offset missing
+	jmp	fatal
+
+; Look for the file at nameptr.  Returns if there is none; otherwise it loads
+; all the extents it can find and does not return.
+trysys:	call	finddir
+	jz	found
+	ret
+
+found:	call	loadfirst
+
+again:	call	finddir
+	jnz	nextno
+	mov	al,gaplimit
+	mov	gaps,al
+	call	loadext
+
+nextno:	call	bumpext
+	dec	gaps
+	jnz	again
+	jmp	go
+
+; Print the message, find the first extent and load it.  The name is then
+; compared with its extent number as well; the first extent is 0 or 1.
+loadfirst:
+	mov	si,msgptr
+	call	puts
+	inc	cmplen
+	call	finddir
+	jz	first
+	call	bumpext
+	call	finddir
+	jz	first
+	mov	si,offset msgread
+	jmp	fatal
+
+first:	call	bumpext
+	mov	di,dirent
+	mov	ax,10h[di]
+	call	blocknum
+	call	seekblk
+	call	gethdr
+	mov	si,80h
+	call	copyblk
+	sub	loadseg,8
+	mov	bx,10h
+	add	bx,blkwidth
+	mov	cx,slots
+	dec	cx
+	call	loadblks
+	ret
+
+; Load an extent using its byte or word allocation entries. Zero ends it.
+loadext:
+	mov	al,'.'
+	call	putc
+	mov	bx,10h
+	mov	cx,slots
+
+loadblks:
+	add	bx,dirent
+
+blkloop:
+	mov	ax,[bx]
+	call	blocknum
+	test	ax,ax
+	jnz	doblk
+	jmp	go
+
+doblk:	push	bx
+	push	cx
+	call	seekblk
+	sub	si,si
+	call	copyblk
+	pop	cx
+	pop	bx
+	add	bx,blkwidth
+	loop	blkloop
+	ret
+
+; Compare names in user zero, ignoring the CP/M file attribute bits.
+initdir:
+	mov	bx,dirbuf
+	mov	ax,reserved
+	mov	cx,dirsects
+	call	readspan
+	mov	di,dirbuf
+	mov	cx,dircount
+	mov	ax,7f7fh
+	cld
+
+maskloop:
+	and	9[di],ax
+	and	0bh[di],al
+	add	di,20h
+	loop	maskloop
+	ret
+
+; Find the name at nameptr, cmplen bytes of it, in the directory.
+; ZF is set and dirent points at the entry if it is there.
+finddir:
+	push	ds
+	pop	es
+	mov	dirent,dirbuf
+	mov	cx,dircount
+	cld
+
+dirloop:
+	push	cx
+	mov	si,nameptr
+	mov	di,dirent
+	mov	cx,cmplen
+	repe	cmpsb
+	pop	cx
+	jz	dirret
+	add	dirent,20h
+	loop	dirloop
+	or	al,0ffh
+
+dirret:	ret
+
+; Copy the block in the allocation buffer, less the first si bytes, to loadseg:0
+; and step loadseg on by one block.
+copyblk:
+	mov	ax,loadseg
+	add	ax,blkpar
+	jc	badcopy
+	mov	dx,cs
+	cmp	ax,dx
+	jbe	copyok
+badcopy:
+	jmp	badcmd
+copyok:
+	mov	cx,blksize
+	sub	cx,si
+	add	si,blkaddr
+	sub	di,di
+	mov	es,loadseg
+	cld
+	rep	movsb
+	mov	ax,blkpar
+	add	loadseg,ax
+	ret
+
+; Select geometry from the boot sector retained at 0000:7C00.
+; Defaults are 160K; extended formats require both marker bytes.
+getgeom:
+	xor	ax,ax
+	mov	es,ax
+	mov	ax,400h
+	cmp	es:byte ptr .7dffh,1
+	jnz	geomlarge
+	mov	ax,800h
+	jmp	geomset
+geomlarge:
+	cmp	es:byte ptr .7dfeh,1
+	jnz	geomset
+	cmp	es:byte ptr .7dffh,72
+	jz	geom720
+	cmp	es:byte ptr .7dffh,120
+	jz	geom1200
+	cmp	es:byte ptr .7dffh,144
+	jnz	geomset
+	mov	spt,18
+	mov	reserved,36
+	mov	ax,1000h
+	jmp	geomwide
+geom1200:
+	mov	spt,15
+	mov	reserved,30
+	mov	ax,1000h
+	jmp	geomwide
+geom720:
+	mov	spt,9
+	mov	reserved,18
+	mov	ax,800h
+geomwide:
+	mov	cylinders,80
+	mov	blkwidth,2
+	mov	slots,8
+	mov	dircount,256
+	mov	dirsects,16
+geomset:
+	mov	blksize,ax
+	mov	cl,4
+	shr	ax,cl
+	mov	blkpar,ax
+	mov	cl,5
+	shr	ax,cl
+	mov	blksec,ax
+	ret
+
+; Own the INT 1Eh table while loading. Keep the BIOS timing values, but
+; supply this medium's sector count and read gap; restore the vector on entry.
+setdpt:
+	mov	si,es:word ptr .78h
+	mov	oldtable,si
+	mov	ax,es:word ptr .7ah
+	mov	oldtable+2,ax
+	push	ds
+	mov	ds,ax
+	push	cs
+	pop	es
+	mov	di,offset disktable
+	mov	cx,11
+	cld
+	rep	movsb
+	pop	ds
+	mov	ax,spt
+	mov	disktable+4,al
+	cmp	ax,8
+	jz	dptinstall
+	mov	disktable+5,1bh
+dptinstall:
+	xor	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	mov	es:word ptr .78h,offset disktable
+	mov	es:word ptr .7ah,cs
+	popf
+	ret
+
+restoredpt:
+	xor	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	mov	ax,oldtable
+	mov	es:word ptr .78h,ax
+	mov	ax,oldtable+2
+	mov	es:word ptr .7ah,ax
+	popf
+	ret
+
+; Clear the high byte only for legacy allocation maps.
+blocknum:
+	cmp	blkwidth,1
+	jnz	blockret
+	xor	ah,ah
+blockret:
+	ret
+
+; The CMD header of the first block: the group descriptor gives the segment
+; the code goes to and starts in.  A second group, if any, gives the data
+; segment, else it is the same one.
+gethdr:	mov	bx,blkaddr
+	cmp	byte ptr [bx],1
+	jnz	badcmd
+	mov	ax,3[bx]
+	cmp	ax,51h
+	jb	badcmd
+	mov	dx,1[bx]
+	cmp	dx,250h
+	jbe	badcmd
+	add	ax,dx
+	jc	badcmd
+	; Round up for the final allocation-block copy.
+	add	ax,80h
+	jc	badcmd
+	mov	dx,cs
+	cmp	ax,dx
+	jb	cmdok
+badcmd:
+	mov	si,offset badimage
+	jmp	fatal
+cmdok:
+	mov	ax,3[bx]
+	mov	entryseg,ax
+	mov	loadseg,ax
+	cmp	byte ptr 9[bx],0
+	jz	hdrdata
+	mov	ax,0ch[bx]
+
+hdrdata:
+	mov	datseg,ax
+	ret
+
+; Step to the next extent number in the name being looked for.
+bumpext:
+	mov	si,nameptr
+	inc	byte ptr 0ch[si]
+	ret
+
+fatal:	call	puts
+
+halt:	sti
+	jmps	halt
+
+; Print the NUL terminated string at si.
+puts:	lodsb
+
+putsloop:
+	call	putc
+	lodsb
+	test	al,al
+	jnz	putsloop
+	ret
+
+; Start the program: segments to the data segment, far jump to entry.
+go:
+	call	restoredpt
+	mov	ax,datseg
+	mov	ds,ax
+	mov	es,ax
+	mov	dl,0
+	jmpf	cs:dword ptr entry
+
+; Read allocation block AX into the block buffer. Reading individual sectors
+; handles blocks crossing a track or the reversed second-side boundary.
+seekblk:
+	mul	blksec
+	add	ax,reserved
+	mov	bx,trkbuf
+	mov	blkaddr,bx
+	mov	cx,blksec
+	call	readspan
+	ret
+
+; AX = logical sector, BX = destination, CX = count. ES becomes DS.
+; Preserve the request across BIOS calls and bound controller retries.
+readspan:
+	mov	sector,ax
+	mov	remaining,cx
+	push	ds
+	pop	es
+readnext:
+	mov	ax,sector
+	xor	dx,dx
+	div	spt
+	mov	cl,dl
+	inc	cl
+	xor	dx,dx
+	cmp	ax,cylinders
+	jb	readhead
+	mov	dx,cylinders
+	shl	dx,1
+	dec	dx
+	sub	dx,ax
+	mov	ax,dx
+	mov	dx,0100h
+readhead:
+	mov	ch,al
+	mov	tries,5
+rdretry:
+	push	bx
+	push	cx
+	push	dx
+	mov	ax,0201h
+	int	13h
+	pop	dx
+	pop	cx
+	pop	bx
+	jnc	readok
+	push	bx
+	push	cx
+	push	dx
+	xor	ax,ax
+	int	13h
+	pop	dx
+	pop	cx
+	pop	bx
+	dec	tries
+	jnz	rdretry
+	mov	si,offset msgread
+	jmp	fatal
+readok:
+	add	bx,200h
+	inc	sector
+	dec	remaining
+	jnz	readnext
+	ret
+
+putc:	mov	bh,0
+	mov	ah,0eh
+	int	10h
+	ret
+
+blksize	dw	0			; allocation block, in bytes
+blkpar	dw	0			; and in paragraphs
+blksec	dw	0			; and in sectors
+spt	dw	8			; sectors per track
+entry	dw	0			; far pointer to start the program at
+entryseg	dw	0
+datseg	dw	0			; segment for ds and es at the start
+nameptr	dw	0			; name being looked for
+msgptr	dw	0			; its 'Loading' message
+cmplen	dw	0ch			; bytes of the name to compare
+gaplimit db	2			; CP/M=2, CCP/M=3 after a found extent
+gaps	db	2			; missing extents in a row that end it
+dirent	dw	0			; directory entry found
+loadseg	dw	0			; where the next block goes
+blkaddr	dw	0			; block inside the track buffer
+cylinders dw	40
+reserved dw	8
+blkwidth dw	1
+slots	dw	16
+dircount dw	64
+dirsects dw	4
+sector	dw	0
+remaining dw	0
+oldtable dw	0,0			; saved INT 1Eh far pointer
+disktable db	0,0,0,0,0,0,0,0,0,0,0		; private BIOS diskette parameters
+tries	db	0
+
+msgread	db	0dh,0ah,0ah
+	db	'*** Error while reading System File ***',0dh,0ah
+	db	'Try another diskette.',0dh,0ah,0
+present	db	0
+name80	db	0,'CPM80   SYS',0
+name86	db	0,'CPM86   SYS',0
+menu	db	0dh,0ah,'1  CP/M-80',0dh,0ah,'2  CP/M-86',0dh,0ah,'Select 1 or 2: ',0
+msg80	db	0dh,0ah,'Loading CPM80.SYS',0dh,0ah,0
+msg86	db	0dh,0ah,'Loading CPM86.SYS',0dh,0ah,0
+missing	db	0dh,0ah,'Missing CPM80.SYS and CPM86.SYS',0dh,0ah,0
+badimage db	0dh,0ah,'Invalid system image',0dh,0ah,0
+resident_end equ offset $
+
+; The boot-track loader enters CPM.SYS at 2500h. Move the reader up to
+; the same reserved 16 KiB window before a kernel reuses our load segment.
+	org	2500h
+menustart:
+	push	cs
+	pop	ds
+	int	12h
+	sub	ax,16
+	mov	cl,6
+	shl	ax,cl
+	mov	es,ax
+	mov	si,100h
+	mov	di,si
+	mov	cx,resident_end-100h
+	cld
+	rep	movsb
+	cli
+	mov	ss,ax
+	mov	sp,100h
+	push	ax
+	mov	ax,100h
+	push	ax
+	sti
+	retf
+	end

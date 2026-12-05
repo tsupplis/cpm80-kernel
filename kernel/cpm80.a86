@@ -1,0 +1,346 @@
+; Standalone CP/M 2.2 for the PC/V20. The unchanged CP/M-86 loader
+; enters in native mode at CS:2500h. The CMD group also holds a pristine
+; kernel from offset 0, used for cold start and CCP restoration.
+	cseg
+	include map80.lib
+	org	2500h
+entry:	cli
+	mov	ax,cs
+	mov	ss,ax
+	mov	sp,2500h
+	mov	ds,ax
+	sti
+	cld
+	mov	ax,0f0fh
+	db	0d5h,10h	; AAD base 16 on Intel, base 10 on NEC (PC816)
+	cmp	al,0ffh
+	jnz	start
+	mov	si,offset nocpu
+	jmp	stop
+start:	int	12h
+	cmp	ax,80		; 64K execution bank above the resident image
+	jae	memory
+	mov	si,offset nomem
+	jmp	stop
+memory:	sub	ax,64
+	mov	cl,6
+	shl	ax,cl
+	mov	bank,ax
+	mov	es,ax
+	xor	di,di
+	xor	ax,ax
+	mov	cx,8000h
+	rep	stosw
+	xor	si,si
+	mov	di,ccpbase
+	mov	cx,0ffffh-ccpbase+1
+	rep	movsb
+	xor	ax,ax
+	mov	es,ax
+	cli
+	mov	es:word ptr .200h,biobase
+	mov	ax,bank
+	mov	es:word ptr .202h,ax
+	mov	es:word ptr .208h,offset trap
+	mov	es:word ptr .20ah,cs
+	sti
+	mov	si,offset banner
+	call	puts
+	mov	ds,bank
+	db	0fh,0ffh,80h	; NEC BRKEM 80h
+halt:	sti
+	hlt
+	jmps	halt
+
+stop:	call	puts
+	jmps	halt
+puts:	lodsb
+	or	al,al
+	jz	printed
+	mov	ah,0eh
+	xor	bx,bx
+	int	10h
+	jmps	puts
+printed: ret
+
+; CALLN maps 8080 A to AL and BC to CX. Preserve the guest registers
+; and segments across ROM calls, including BP (the 8080 stack pointer).
+trap:	sti
+	push	ds
+	push	es
+	push	bp
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	push	di
+	push	cs
+	pop	ds
+	cld
+	cmp	al,1
+	jnz	status
+	mov	es,bank
+	mov	di,ccpbase
+	xor	si,si
+	mov	cx,800h
+	rep	movsb
+	jmp	done
+status:	cmp	al,2
+	jnz	conin
+	mov	ah,1
+	int	16h
+	mov	al,0
+	jz	done
+	dec	al
+	jmps	done
+conin:	cmp	al,3
+	jnz	conout
+	xor	ah,ah
+	int	16h
+	and	al,7fh
+	jmps	done
+conout:	cmp	al,4
+	jnz	settrk
+	mov	al,cl
+	mov	ah,0eh
+	mov	bx,7
+	int	10h
+	jmps	done
+settrk:	cmp	al,10
+	jnz	setsec
+	mov	track,cx
+	jmps	done
+setsec:	cmp	al,11
+	jnz	setdma
+	mov	record,cx
+	jmps	done
+setdma:	cmp	al,12
+	jnz	transfer
+	mov	dma,cx
+	jmps	done
+transfer:
+	cmp	al,40h
+	jb	logical
+	call	floppy
+	jmps	done
+logical:
+	call	diskio
+done:	pop	di
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	pop	bp
+	pop	es
+	pop	ds
+	iret
+
+; Synchronous 128-byte transfers. Read-modify-write the physical sector
+; so the other three records survive. No dirty sectors across warm boot.
+diskio:	mov	request,al
+	cmp	track,80
+	jae	ioerr
+	cmp	record,32
+	jae	ioerr
+	mov	ah,2
+	call	sectorio
+	jc	ioerr
+	mov	si,record
+	and	si,3
+	mov	cl,7
+	shl	si,cl
+	add	si,offset buffer
+	mov	di,dma
+	mov	es,bank
+	mov	cx,128
+	cmp	request,14
+	jz	writes
+	rep	movsb
+	xor	al,al
+	ret
+writes:	xchg	si,di
+	push	es
+	push	ds
+	pop	es
+	pop	ds
+	rep	movsb
+	push	cs
+	pop	ds
+	mov	ah,3
+	call	sectorio
+	jc	ioerr
+	xor	al,al
+	ret
+ioerr:	mov	al,1
+	ret
+
+; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
+sectorio:
+	mov	action,ah
+	mov	retries,5
+retry:	mov	ax,track
+	xor	dx,dx		; BIOS floppy A
+	cmp	ax,40
+	jb	headset
+	mov	ax,79
+	sub	ax,track
+	mov	dh,1
+headset:
+	mov	ch,al
+	mov	ax,record
+	shr	ax,1
+	shr	ax,1
+	mov	cl,al
+	inc	cl
+	mov	bx,offset buffer
+	push	cs
+	pop	es
+	mov	ah,action
+	mov	al,1
+	int	13h
+	jnc	ioend
+	xor	ax,ax
+	xor	dx,dx
+	int	13h
+	dec	retries
+	jnz	retry
+	stc
+ioend:	ret
+
+; PC floppy extension used by DFORM. 40h returns the installed drive count.
+; 42h reads one sector, 43h writes one boot-track sector, 45h formats a head.
+; CH/CL = cylinder/one-based sector, DH/DL = head/floppy, BX = guest buffer.
+; Return zero or a ROM disk status in AL. All DMA uses the resident buffer.
+floppy:
+	cmp	al,40h
+	jnz	fdcheck
+	int	11h
+	test	al,1
+	jz	fdnone
+	mov	cl,6
+	shr	al,cl
+	and	al,3
+	inc	al
+	ret
+fdnone:	xor	al,al
+	ret
+fdcheck:
+	cmp	dl,1
+	ja	fdbad
+	cmp	dh,1
+	ja	fdbad
+	cmp	ch,40
+	jae	fdbad
+	cmp	cl,1
+	jb	fdbad
+	cmp	cl,8
+	ja	fdbad
+	mov	di,bx
+	mov	ah,al
+	and	ah,0fh
+	mov	al,1
+	cmp	ah,2
+	je	fdrom
+	cmp	ah,5
+	je	fdids
+	cmp	ah,3
+	jne	fdbad
+	or	ch,ch
+	jnz	fdbad
+	or	dh,dh
+	jnz	fdbad
+	push	ds
+	push	cs
+	pop	es
+	mov	ds,bank
+	mov	si,di
+	mov	di,offset buffer
+	push	cx
+	mov	cx,256
+	rep	movsw
+	pop	cx
+	pop	ds
+	jmps	fdrom
+fdbad:	mov	al,1
+	ret
+fdids:	push	cx
+	push	cs
+	pop	es
+	mov	di,offset buffer
+	mov	al,ch
+	mov	ah,dh
+	mov	bx,0201h
+	mov	cx,8
+fdid:	stosw
+	xchg	ax,bx
+	stosw
+	inc	al
+	xchg	ax,bx
+	loop	fdid
+	pop	cx
+	mov	ax,0508h
+fdrom:
+	; Install DSKMAINT's eight-sector, E5-fill DPT for this ROM call.
+	; Restore the original IVT entry before returning to the transient.
+	push	ax
+	sub	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	push	es:word ptr .7ah
+	push	es:word ptr .78h
+	mov	es:word ptr .78h,offset fmtdpt
+	mov	es:word ptr .7ah,cs
+	sti
+	push	cs
+	pop	es
+	mov	bx,offset buffer
+	mov	bp,sp
+	mov	ax,ss:6[bp]
+	push	ax
+	push	di
+	push	dx
+	push	ds
+	int	13h
+	pop	ds
+	pop	dx
+	pop	di
+	pop	bx
+	jnc	fdokay
+	push	ax
+	xor	ah,ah
+	int	13h
+	pop	ax
+	mov	al,ah
+	jmps	fdexit
+fdokay:	cmp	bh,2
+	jnz	fdzero
+	mov	es,bank
+	mov	si,offset buffer
+	mov	cx,256
+	cld
+	rep	movsw
+fdzero:	xor	al,al
+fdexit:	xor	bx,bx
+	mov	es,bx
+	cli
+	pop	es:word ptr .78h
+	pop	es:word ptr .7ah
+	popf
+	pop	bx
+	ret
+
+fmtdpt	db	0cfh,2,25h,2,8,2ah,0ffh,50h,0e5h,19h,4
+
+bank	dw	0
+track	dw	0
+record	dw	0
+dma	dw	80h
+request	db	0
+action	db	0
+retries	db	0
+banner	db	0dh,0ah,'CP/M-80 2.2 for NEC V20',0dh,0ah,0
+nocpu	db	0dh,0ah,'CP/M-80 requires a NEC V20/V30.',0dh,0ah,0
+nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
+buffer	rb	512
+	end
