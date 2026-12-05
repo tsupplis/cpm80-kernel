@@ -22,6 +22,12 @@
 	cseg
 	include map80.lib
 	include pcio.lib
+	; The loader fixes CS at 0051h. Physical 4000h is the first byte
+; above the native area at the minimum RAM size. With extra RAM we can
+; use the gap below the 8080 bank for one floppy track. Even an 18-sector
+; transfer ends below physical 10000h, within one XT DMA page.
+trkseg	equ	0400h
+trkbuf	equ	(trkseg-0051h)*16
 	org	2500h
 entry:	mov	cs:bootdisk,dl
 	cli
@@ -119,6 +125,7 @@ bootnum:
 warmcall:
 	cmp	al,1
 	jnz	status
+	mov	rddrive,0ffh	; warm boot permits a disk change
 	mov	es,bank
 	mov	di,ccpbase
 	xor	si,si
@@ -131,6 +138,7 @@ status:	cmp	al,2
 	jmps	done
 conin:	cmp	al,3
 	jnz	conout
+	mov	rddrive,0ffh	; allow a media swap at the keyboard prompt
 	call	vidkey
 	jmps	done
 conout:	cmp	al,4
@@ -174,19 +182,25 @@ done:	pop	di
 ; Synchronous 128-byte transfers. Read-modify-write the physical sector
 ; so the other three records survive. No dirty sectors across warm boot.
 ; track and record are zero based. dma is a 16-bit guest offset, never
-; a ROM DMA address. The ROM reads into a resident 512-byte bounce buffer;
-; bits 0..1 of record select the quarter copied to/from bank:dma.
+; a ROM DMA address. Floppy reads use fdread. Writes and hard-disk I/O
+; use a 512-byte resident buffer with four 128-byte records per sector.
 ; CP/M gets A=0 on success or A=1 on error, including invalid geometry.
 diskio:	mov	request,al
 	test	drv,80h
-	jnz	validhd
+	jnz	romread
 	mov	ax,trklimit
 	cmp	track,ax
 	jae	ioerr
 	mov	ax,rectrk
 	cmp	record,ax
 	jae	ioerr
-validhd:
+	cmp	request,13
+	jne	romread
+	call	fdread
+	jc	ioerr
+	jmps	copyrec
+romread:
+	mov	rddrive,0ffh	; buffer is also the low-memory read cache
 	mov	ah,2
 	call	sectorio
 	jc	ioerr
@@ -195,7 +209,7 @@ validhd:
 	mov	cl,7
 	shl	si,cl
 	add	si,offset buffer
-	mov	di,dma
+copyrec:	mov	di,dma
 	mov	es,bank
 	mov	cx,128
 	cmp	request,14
@@ -219,6 +233,71 @@ writes:	xchg	si,di
 ioerr:	mov	al,1
 	ret
 
+; Return DS:SI at the requested 128-byte record, or carry on error.
+; The tag covers [rdfirst, rdfirst+rdcount) on one drive and logical
+; track. Publish it only after a successful transfer. A ROM error on an
+; unrelated sector in the read-ahead must not fail the requested record.
+fdread:	mov	al,drv
+	cmp	al,rddrive
+	jne	rdfill
+	mov	ax,track
+	cmp	ax,rdtrack
+	jne	rdfill
+	mov	ax,record
+	sub	ax,rdfirst
+	cmp	ax,rdcount
+	jae	rdfill
+rdhit:	mov	cl,7
+	shl	ax,cl
+	add	ax,rdaddr
+	mov	si,ax
+	clc
+	ret
+rdfill:	mov	rddrive,0ffh
+	mov	ax,rectrk
+	mov	cl,3
+	shl	ax,cl		; 8 paragraphs per 128-byte CP/M record
+	add	ax,trkseg
+	cmp	ax,bank
+	ja	rdsmall
+	mov	ax,track
+	call	fdchs
+	mov	cl,1		; read one side from physical sector 1
+	mov	al,rundpt+4
+	mov	ah,2
+	push	cs
+	pop	es
+	mov	bx,trkbuf
+	int	13h
+	jc	rdreset
+	mov	rdaddr,trkbuf
+	mov	rdfirst,0
+	mov	ax,rectrk
+	jmps	rdpublish
+rdreset:
+	xor	ax,ax
+	mov	dl,drv
+	int	13h
+rdsmall:
+	mov	ah,2		; also used when the track will not fit in RAM
+	call	sectorio
+	jc	rdret
+	mov	rdaddr,offset buffer
+	mov	ax,record
+	and	al,0fch
+	mov	rdfirst,ax
+	mov	ax,4
+rdpublish:
+	mov	rdcount,ax
+	mov	ax,track
+	mov	rdtrack,ax
+	mov	al,drv
+	mov	rddrive,al
+	mov	ax,record
+	sub	ax,rdfirst
+	jmp	rdhit
+rdret:	ret
+
 ; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
 ; Input AH=02h/03h. Derive ROM CHS afresh on each attempt. Carry is
 ; returned set if all five attempts fail. Writes always cover one sector.
@@ -233,21 +312,12 @@ retry:	mov	ax,track
 	jc	ioend
 	jmps	readchs
 fdtrack:
-	xor	dx,dx		; BIOS floppy A
-	cmp	ax,cyls
-	jb	headset
-	mov	ax,trklimit
-	dec	ax
-	sub	ax,track
-	mov	dh,1
-headset:
-	mov	ch,al
+	call	fdchs
 	mov	ax,record
 	shr	ax,1
 	shr	ax,1
 	mov	cl,al
 	inc	cl
-	mov	dl,drv
 readchs:
 	mov	bx,offset buffer
 	push	cs
@@ -263,6 +333,20 @@ readchs:
 	jnz	retry
 	stc
 ioend:	ret
+
+; AX = logical track. Return CH = cylinder, DH = head, DL = ROM drive.
+fdchs:
+	xor	dx,dx		; first side
+	cmp	ax,cyls
+	jb	headset
+	mov	ax,trklimit
+	dec	ax
+	sub	ax,track
+	mov	dh,1
+headset:
+	mov	ch,al
+	mov	dl,drv
+	ret
 
 ; SELDSK returns a drive class in A (1=floppy, 2/3=first/second HD).
 ; The 8080 caller supplies two adjacent 15-byte DPB destinations at DE.
@@ -339,6 +423,7 @@ fdselect:
 	or	si,si
 	jnz	profile
 readmark:
+	mov	rddrive,0ffh	; fresh BDOS login or changed disk
 	push	bx
 	push	di
 	mov	dl,drv
@@ -430,6 +515,7 @@ fdnone:	xor	al,al
 ; Only floppy numbers 0 and 1 are legal. DFORM needs raw writes solely
 ; to install track zero; all other tracks get their E5 fill from FORMAT.
 fdcheck:
+	mov	rddrive,0ffh	; raw operations can replace or format a track
 	cmp	al,45h
 	ja	fdbad
 	cmp	dl,1
@@ -547,6 +633,11 @@ bank	dw	0
 track	dw	0
 record	dw	0
 dma	dw	80h
+rddrive db	0ffh		; FFh marks an invalid read cache
+rdtrack dw	0
+rdfirst dw	0
+rdcount dw	0
+rdaddr	dw	0
 request	db	0
 action	db	0
 retries	db	0
