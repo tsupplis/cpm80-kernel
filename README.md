@@ -3,10 +3,16 @@
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30.**
 The OS floppies boot the standalone CP/M-80 kernel by default. The release
 includes CP/M-80 and its optional 8086 boot selector. **You supply CP/M-86
-from your own installation** for dedicated CP/M-86 or dual boot.
+from your own installation** for dedicated CP/M-86 or dual boot. Neither the floppy images nor `disks.zip` contains a CP/M-86 kernel.
 
 
-The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from the frozen sources and match the kernel carried by the archived `MOVCPM1.COM`. The standalone V20 system uses this CCP and the patched 8080 BDOS, with a native IBM PC startup and 320K floppy BIOS.
+The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from the frozen sources and match the kernel carried by the archived `MOVCPM1.COM`. The standalone V20 system uses this CCP and the patched 8080 BDOS, with native IBM PC console and disk services.
+
+<p align="center">
+<img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
+<img src="./images/mbasic80.png" alt="Microsoft BASIC-80 running under CP/M-80" width="48%">
+<br><sub>CP/M-80 2.2 on the NEC V20 &nbsp;·&nbsp; Microsoft BASIC-80</sub>
+</p>
 
 ## Build
 
@@ -21,7 +27,7 @@ make clean
 
 The build uses GNU Make, pcdev_hexcom, pcdev_hexpat, Perl (CCP HEX addresses only), TNYLPO (for MAC, RMAC and LINK), the CP/M-86 cross tools (`cpm86_asm86`, `cpm86_gencmd`, `pcdev_h862bin`) and shasum. PL/M commands use Thames with the ISIS tools and PL/M-80 3.1. The Makefiles invoke `isis` by name. If its default compiler differs, set `PLM80DIR` externally to the directory containing PL/M-80 3.1 and its overlays. Compiler scratch files use the command's own directory.
 
-`make check` compares CCP and frozen BDOS to MOVCPM1.COM, both PC boot stages to their donor hashes, and maintained BDOS and commands to their expected historical or DRI-patched bytes. Separate checks cover the MOVCPM relocator prefix and SYSGEN's emitted bytes. The sample CBIOS also assembles. [Source choices and patch review](patches.md)
+`make check` compares CCP and frozen BDOS to MOVCPM1.COM, both PC boot stages to their donor hashes, and maintained BDOS and commands to their expected historical or DRI-patched bytes. VER80 builds with `cpm_asm80` and `pcdev_hexcom`. Separate checks cover the MOVCPM relocator prefix and SYSGEN's emitted bytes. The sample CBIOS also assembles. [Source choices and patch review](patches.md)
 
 ## Boot
 
@@ -40,13 +46,35 @@ With both kernels installed, the selector offers **1 for CP/M-80** and
 With neither installed it reports the missing files. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 
-The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. This version supports drive A on a 320K floppy and requires at least 80 KiB of conventional memory.
+The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow system name. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
-The optional PCE test takes the CP/M-86 reference project as an argument for its system image, ROM configuration and media tools.
+## Distribution and visual boot
+
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities, `DFORM.COM` and `VER80.COM`. The development disk contains the assemblers, linker, BASIC tools, runtime libraries, ED, PIP and SUBMIT.
+
+| Capacity | OS disk (A) | Development disk (B) |
+| --- | --- | --- |
+| 320 KiB | `cpm80-320.img` | `cpm80-320-dev.img` |
+| 720 KiB | `cpm80-720.img` | `cpm80-720-dev.img` |
+| 1440 KiB | `cpm80-1440.img` | `cpm80-1440-dev.img` |
+
+For a visual boot in PCE, run `./cpm80-pce 320` beside the images. Substitute `720` or `1440` for the other pairs. The launcher uses `cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
+
+## Disk support
+
+The OS and development floppies use CP/M-86 filesystem layouts. `DFORM B: [320]` formats a 320 KiB disk and verifies the result. It accepts drives A and B only. The new disk has the boot sector and loader. Copy the intended system file to it as `CPM.SYS` to make it bootable.
+
+The BIOS also reads and writes existing Digital Research hard-disk partitions (MBR type DBh) with a CP/M-86 disk label, up to 8 MiB per supported volume. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. The interchange test boots from floppy and uses the hard disk as a data volume.
+
+## Verification
+
+Run the following after `make images`. The PCE tests use disposable media. The hard-disk check takes an existing CP/M-86 hard-disk image and tests a temporary copy.
 
 ```sh
-make -C kernel all cpmboot.sys
 python3 tests/cpmboot.py ../cpm86-kernel
+python3 tests/cpmboot.py ../cpm86-kernel --media
+python3 tests/cpmboot.py ../cpm86-kernel --dform
+python3 tests/cpmboot.py ../cpm86-kernel --hard "$CPM86_HD_IMAGE"
 ```
 
 ## Source collection
@@ -95,7 +123,7 @@ The Unix source adapts both origins to relocatable sections and changes the BDOS
 
 ## Command sources and binary references
 
-The historical source collection provides the following modules. The five PL/M commands also have address-to-source-line listings (`.LIN`). The binary comparison column compares the full files in `base/` and the supplied Unix binary archive, including padding. The project Makefiles check the rebuilt bytes. Command execution on the V20 is pending.
+The historical source collection provides the following modules. The five PL/M commands also have address-to-source-line listings (`.LIN`). The binary comparison column compares the full files in `base/` and the supplied Unix binary archive, including padding. The project Makefiles check the rebuilt bytes. PCE media tests exercise VER80 and PIP on the V20.
 
 | Command | Historical sources | Historical COM versus Unix rebuild |
 | --- | --- | --- |
@@ -125,12 +153,12 @@ A separate verification source reformats CCP and BDOS for Macro Assembler AS. It
 
 The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
 
-| Proposed port file or responsibility | Donor or constraint |
+| Port file or responsibility | Donor or constraint |
 | --- | --- |
 | `kernel/boot.a86` | The donor's 320 KiB image target uses `commands/dskmaint/bootsect.a86`. |
 | `kernel/loader.a86` | `commands/dskmaint/loader.a86` searches the directory for CPM.SYS or CCPM.SYS and enters a CP/M-86 system image. Both standalone kernels use the same entry contract. |
 | `kernel/pcbioexp.a86` | Byte-identical CP/M-86 EXP BIOS reference for the PC console, disks and the V20 bridge. The native CP/M-80 BIOS ports the required routines into separately assembled modules. |
-| `kernel/v20.a86` and `kernel/cbios.asm` | `pc816.lib` shows BRKEM entry, CALLN register transfer and RETEM. Its existing bridge also forwards BDOS to x86. With BDOS running in 8080 mode, the BIOS services are the intended native boundary. |
+| `kernel/cpm80.a86` and `kernel/v20bios.asm` | `pc816.lib` shows BRKEM entry, CALLN register transfer and RETEM. Its existing bridge also forwards BDOS to x86. With BDOS running in 8080 mode, the BIOS services are the intended native boundary. |
 | Disk tables and image ordering | `diskdefs` (`cpm86-320`), `tools/mk320.py` and `tools/cpm86twist.py` describe and implement the existing image layout. |
 
 The 320 KiB medium has 40 cylinders, two heads, eight 512-byte sectors per track, 32 logical 128-byte records per track, 2,048-byte allocation blocks and 64 directory entries. Logical tracks 0–39 traverse head 0 forwards. Tracks 40–79 traverse head 1 from cylinder 39 down to 0. One reserved logical track provides 4,096 bytes. CCP and BDOS alone occupy 5,632 bytes in the historical layout. The donor puts its boot sector and loader in the reserved track and stores the system image in the filesystem. The V20 system uses that same loader and filesystem layout.

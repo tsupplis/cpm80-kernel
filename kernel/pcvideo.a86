@@ -23,13 +23,62 @@ VIDOUT:	jmp	word ptr STATE
 initvideo:
 	mov	ah,0fh
 	int	10h
+	cmp	al,3
+	je	boottext
 	cmp	al,7
-	je	initial
-	mov	al,3
-initial:
-	mov	cl,al
+	je	boottext
+	mov	cl,3		; Other ROM modes need an 80-column text page.
 	call	VSETMODE1
-	jmp	VBOSON
+	jmps	bootsign
+
+; Keep the loader's actual filename and progress dots. The direct loader
+; leaves its cursor on the message. The selector ends its message with
+; CR/LF and can then print extent dots on the following line.
+boottext:
+	mov	CRTMOD,al
+	mov	CRTCOL,ah
+	xor	ax,ax
+	mov	ah,5		; Both loaders use BIOS page zero.
+	int	10h
+	call	getshape
+	push	dx
+	mov	dl,0
+	call	SETCURSOR
+	mov	ah,8
+	int	10h
+	pop	dx
+	mov	cl,dh
+	cmp	al,'L'
+	je	trimboot
+	or	cl,cl
+	jz	trimboot
+	dec	cl
+trimboot:
+	or	cl,cl
+	jz	bootpos
+	sub	dh,cl
+	push	dx
+	mov	al,cl
+	mov	ah,6		; Discard firmware rows above the loader message.
+	mov	bh,7
+	xor	cx,cx
+	mov	dx,184fh
+	int	10h
+	pop	dx
+bootpos:
+	call	SETCURSOR
+	call	VBOSON
+bootsign:
+	mov	si,offset signon
+signchar:
+	lodsb
+	or	al,al
+	jz	signend
+	mov	cl,al
+	call	VIDNORM
+	jmps	signchar
+signend:
+	ret
 KEYSTAT:
 	push	si
 	mov	si,word ptr KEYPTR	; pointer into PFK buffer
@@ -453,6 +502,12 @@ VSETMODE1:
 	mov	ah,0fh
 	int	10h
 	mov	CRTCOL,ah
+	call	getshape
+	call	VEOSALL
+	call	VBOSON
+	jmp	VPCOMP
+; Snapshot the hardware cursor for ESC m/n. DX returns its position.
+getshape:
 	mov	ah,3
 	xor	bh,bh
 	int	10h
@@ -460,9 +515,7 @@ VSETMODE1:
 	mov	CURCUR,cx
 	or	ch,20h
 	mov	CURLOFF,cx
-	call	VEOSALL
-	call	VBOSON
-	jmp	VPCOMP
+	ret
 ; ESC b - set foreground colour
 
 VFRGND:
@@ -809,5 +862,7 @@ CURCUR	dw	0607h
 CURLON	dw	0607h
 CURLOFF	dw	2607h
 bosflag	db	0ffh
-title80	db	'CP/M-80 2.2 for NEC V20',0
+title80	db	' CP/M-80 2.2 for NEC V20',0
+signon	db	CR,LF,LF,'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
+	db	CR,LF,'Copyright (C) 1976-1980, Digital Research',CR,LF,0
 	end

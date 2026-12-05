@@ -225,7 +225,13 @@ def check_media(ref, folder, size):
     with guest(folder) as console:
         console.wait('CP/M-80 2.2 for NEC V20', prompt=True)
         console.command('ver80')
-        console.wait('CP/M BDOS 2.2', prompt=True)
+        screen = console.wait('TPA Size (58.7K)', prompt=True)
+        rows = [row.rstrip() for row in screen.splitlines()]
+        start = rows.index('CP/M BDOS Version (2.2)')
+        assert rows[start:start+5] == [
+            'CP/M BDOS Version (2.2)', 'Machine (MCS80/Z80)',
+            'BDOS Address (0xEC00)', 'BIOS Address (0xFA00)', 'TPA Size (58.7K)',
+        ], screen
         console.command('dir b:')
         console.wait('MAC      COM', prompt=True)
         console.command('b:pip a:medtest.com=b:ed.com')

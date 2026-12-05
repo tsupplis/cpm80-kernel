@@ -36,7 +36,7 @@ $(DEV_IMGS): cpm80-%-dev.img: $(DEV_FILES) $(MEDIA_SRC)
 
 dist: images
 	$(RM) disks.tmp.zip
-	zip -q disks.tmp.zip $(OS_IMGS) $(DEV_IMGS) README.md LICENSE*.md diskdefs cpm80.cfg cpm80-pce tools/cpm86twist.py kernel/cpm80.sys kernel/cpmboot.sys
+	zip -q disks.tmp.zip $(OS_IMGS) $(DEV_IMGS) README.md images/cpm80.png images/mbasic80.png LICENSE*.md diskdefs cpm80.cfg cpm80-pce tools/cpm86twist.py kernel/cpm80.sys kernel/cpmboot.sys
 	mv disks.tmp.zip disks.zip
 
 test: test-320

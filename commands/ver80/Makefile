@@ -17,7 +17,7 @@ ver80.com: ver80.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) ver80
 
 check: all
-	$(TNYLPO) -n ver80.com | grep -F 'CP/M BDOS 2.2'
+	$(TNYLPO) -n ver80.com | grep -Fx 'CP/M BDOS Version (2.2)'
 
 clean:
 	$(RM) $(TOOLS) ver80.hex ver80.prn
