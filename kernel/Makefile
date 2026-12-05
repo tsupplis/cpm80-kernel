@@ -37,6 +37,7 @@ cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86
 	awk '/^:00....01/{nextfile} /^:/{print} END{print ":00000001FF"}' $^ > $@
 
 cpm80.h86 pcvideo.h86 pchdisk.h86: pcio.lib
+cpm80.h86: pcdisks.lib
 
 cpm80.sys: cpm80k.h86 core80.bin
 	$(GENCMD) $< 8080 'CODE[A51,M0000]'

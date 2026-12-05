@@ -72,7 +72,8 @@ native:	db	0edh,0edh,82h	; NEC CALLN 82h
 ; Per-drive DPH scratch and allocation vectors belong to BDOS. Disk
 ; buffers may be shared. Native SELDSK supplies the label DPB for HDs;
 ; removable 320K drives use independent changed-media checksum vectors.
-select:	lxi	d,hddpb
+select:	mov	b,e	; BDOS login flag, bit 0 set on subsequent selects
+	lxi	d,hddpb
 	mvi	a,9
 	call	native
 	lxi	h,0
@@ -96,20 +97,16 @@ dphofs:	rlc
 sectran:	mov	h,b
 	mov	l,c
 	ret
-dph:	dw	0,0,0,0,dirbuf,dpb,checkv,allocv
-	dw	0,0,0,0,dirbuf,dpb,checkv+16,allocv+20
-	dw	0,0,0,0,dirbuf,dpb,checkv+32,allocv+40
-	dw	0,0,0,0,dirbuf,dpb,checkv+48,allocv+60
+dph:	dw	0,0,0,0,dirbuf,flpdpb,checkv,allocv
+	dw	0,0,0,0,dirbuf,flpdpb+15,checkv+64,allocv+45
+	dw	0,0,0,0,dirbuf,flpdpb+30,checkv+128,allocv+90
+	dw	0,0,0,0,dirbuf,flpdpb+45,checkv+192,allocv+135
 hddph:	dw	0,0,0,0,dirbuf,hddpb,0,hdalv
 	dw	0,0,0,0,dirbuf,hddpb+15,0,hdalv+256
-dpb:	dw	32
-	db	4,15,1
-	dw	157,63
-	db	80h,0
-	dw	16,1
 dirbuf:	ds	128
-checkv:	ds	64
-allocv:	ds	80
+checkv:	ds	256	; four removable disks, max 256 directory entries each
+allocv:	ds	180	; four vectors for up to 355 blocks each
+flpdpb:	ds	60	; one 15-byte DPB per floppy, directly before hddpb
 hddpb:	ds	30
 hdalv:	ds	512
 	end

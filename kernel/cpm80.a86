@@ -45,6 +45,7 @@ start:	int	12h
 memory:	push	ax
 	call	drivecount
 	mov	nfloppy,al
+	call	initdpt
 	pop	ax
 	sub	ax,64
 	mov	cl,6
@@ -179,9 +180,11 @@ done:	pop	di
 diskio:	mov	request,al
 	test	drv,80h
 	jnz	validhd
-	cmp	track,80
+	mov	ax,trklimit
+	cmp	track,ax
 	jae	ioerr
-	cmp	record,32
+	mov	ax,rectrk
+	cmp	record,ax
 	jae	ioerr
 validhd:
 	mov	ah,2
@@ -231,9 +234,10 @@ retry:	mov	ax,track
 	jmps	readchs
 fdtrack:
 	xor	dx,dx		; BIOS floppy A
-	cmp	ax,40
+	cmp	ax,cyls
 	jb	headset
-	mov	ax,79
+	mov	ax,trklimit
+	dec	ax
 	sub	ax,track
 	mov	dh,1
 headset:
@@ -268,8 +272,7 @@ selectdisk:
 	cmp	al,nfloppy
 	jae	fixed
 	mov	drv,al
-	mov	al,1
-	ret
+	jmp	fdselect
 fixed:	sub	al,nfloppy
 	cmp	al,2
 	jae	absent
@@ -291,6 +294,116 @@ firsthd:
 	sub	al,7eh
 	ret
 absent:	xor	al,al
+	ret
+
+; Own a copy of the ROM diskette parameter table while CP/M runs. PC
+; firmware consults its sectors-per-track and gap fields even on reads.
+; DFORM temporarily installs its format table and restores this one.
+initdpt:
+	push	es
+	push	ds
+	xor	ax,ax
+	mov	es,ax
+	mov	si,es:word ptr .78h
+	mov	ax,es:word ptr .7ah
+	mov	ds,ax
+	push	cs
+	pop	es
+	mov	di,offset rundpt
+	mov	cx,11
+	cld
+	rep	movsb
+	pop	ds
+	xor	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	mov	es:word ptr .78h,offset rundpt
+	mov	es:word ptr .7ah,cs
+	popf
+	pop	es
+	ret
+
+; Drive markers and DPBs follow the EXP floppy BIOS. A fresh BDOS login
+; reads sector 1; an already logged-in drive reuses its cached DPB address.
+; DE points just beyond four consecutive 15-byte guest floppy DPBs.
+fdselect:
+	mov	di,dx
+	sub	di,60
+	mov	bl,cl
+	xor	bh,bh
+	shl	bx,1
+	mov	si,fdtypes[bx]
+	test	ch,1
+	jz	readmark
+	or	si,si
+	jnz	profile
+readmark:
+	push	bx
+	push	di
+	mov	dl,drv
+	xor	dh,dh
+	mov	cx,1
+	push	cs
+	pop	es
+	mov	bx,offset buffer
+	mov	ax,0201h
+	int	13h
+	pop	di
+	pop	bx
+	jc	fdabsent
+	mov	si,dpb0
+	cmp	byte ptr buffer+511,1
+	jne	extended
+	mov	si,dpb1
+	jmps	gotdpb
+extended:
+	cmp	byte ptr buffer+510,1
+	jne	gotdpb
+	mov	al,byte ptr buffer+511
+	cmp	al,72
+	jne	check12
+	mov	si,dpb2
+	jmps	gotdpb
+check12:
+	cmp	al,120
+	jne	check14
+	mov	si,dpb5
+	jmps	gotdpb
+check14:
+	cmp	al,144
+	jne	fdabsent
+	mov	si,dpb3
+gotdpb:	mov	fdtypes[bx],si
+profile:
+	mov	ax,[si]
+	mov	rectrk,ax
+	shr	ax,1
+	shr	ax,1
+	mov	rundpt+4,al
+	mov	cyls,80
+	mov	trklimit,160
+	mov	rundpt+5,1bh
+	cmp	al,8
+	jne	copypb
+	mov	rundpt+5,2ah
+	mov	cyls,40
+	mov	trklimit,80
+	cmp	si,dpb0
+	jne	copypb
+	mov	trklimit,40
+copypb:	mov	al,drv
+	mov	bl,15
+	mul	bl
+	add	di,ax
+	mov	es,bank
+	mov	cx,15
+	cld
+	rep	movsb
+	mov	al,1
+	ret
+fdabsent:
+	xor	al,al
 	ret
 
 ; PC floppy extension used by DFORM. 40h returns the installed drive count.
@@ -437,5 +550,16 @@ action	db	0
 retries	db	0
 nocpu	db	0dh,0ah,'CP/M-80 requires a NEC V20/V30.',0dh,0ah,0
 nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
+rectrk	dw	32
+cyls	dw	40
+trklimit dw	80
+fdtypes	dw	0,0,0,0
+rundpt	rb	11
 buffer	rb	512
+; GEND(E)F tables are copied byte for byte from the EXP project. Bind
+; their three origins consecutively in this kernel's native data area.
+FD160	equ	offset $
+FD320	equ	FD160+15
+FDTABLES equ	FD320+15
+	include pcdisks.lib
 	end
