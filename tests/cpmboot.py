@@ -53,7 +53,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
             proc.stdin.write((command + '\n').encode())
             proc.stdin.flush()
 
-        def wait(marker, prompt=False, timeout=20):
+        def wait(marker, prompt=False, timeout=20, at_cursor=False):
             limit = time.monotonic() + timeout
             screen = ''
             frame = folder / 'screen.bin'
@@ -68,7 +68,8 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
                     break
                 data = frame.read_bytes()
                 screen = '\n'.join(data[i:i+160:2].decode('cp437') for i in range(0, 4000, 160))
-                if marker in screen and (not prompt or screen.rstrip().endswith('A>')):
+                found = screen.rstrip().endswith(marker) if at_cursor else marker in screen
+                if found and (not prompt or screen.rstrip().endswith('A>')):
                     return screen
             raise AssertionError(f'Waiting for {marker!r}\n{screen}')
 
@@ -105,7 +106,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
                 wait('Cancelled.', prompt=True)
                 command('dform b:')
                 # Wait for the new prompt, beyond the previous cancellation.
-                wait('Erase 320K floppy B: (Y/N)?', prompt=False)
+                wait('Erase 320K floppy B: (Y/N)?', at_cursor=True)
                 send('key y')
                 wait('Format complete. Verified.', prompt=True, timeout=180)
         finally:
