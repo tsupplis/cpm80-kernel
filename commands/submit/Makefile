@@ -4,20 +4,18 @@ TOOLS=submit.com
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-HEXCOM=../../tools/hexcom
+HEXCOM=pcdev_hexcom
 
-$(HEXCOM):
-	$(MAKE) -C ../../tools $(@F)
+ISIS ?= isis
+PLM80 = :F1:plm80
+ifdef PLM80DIR
+export ISIS_F4 := $(PLM80DIR)
+PLM80 = :F4:plm80
+endif
 
-# Thames assigns compiler, assembler and system utilities to F1, F2 and F3.
-ISISROOT ?= $(abspath $(dir $(shell command -v isis))/../share/isis)
-PLM80DIR ?= $(HOME)/Projects/Emulation/intel80tools/itools/plm80/3.1
-THAMES ?= $(ISISROOT)/thames
-ISIS=env ISIS_F0="$(CURDIR)" ISIS_F1="$(PLM80DIR)" ISIS_F2="$(ISISROOT)/asm" ISIS_F3="$(ISISROOT)/utils" "$(THAMES)"
-
-%.obj: %.plm Makefile $(PLM80DIR)/plm80
+%.obj: %.plm Makefile
 	$(RM) $@
-	$(ISIS) :F1:plm80 $< optimize debug 'workfiles(:F0:,:F0:)'
+	$(ISIS) $(PLM80) $< optimize debug 'workfiles(:F0:,:F0:)'
 	test -s $@
 	grep -Eiq 'PL/M-?80.*V3\.1' $*.lst
 	grep -Eiq '^[[:space:]]*0 PROGRAM ERROR' $*.lst
@@ -43,11 +41,11 @@ submit.mod: submit.obj mcd80.obj
 	$(ISIS) :F3:objhex $< to $@
 	test -s $@
 
-%.com: %.hex $(HEXCOM)
-	$(HEXCOM) $@ < $<
+%.com: %.hex
+	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
-	cmp $(TOOLS) ../../base/$(TOOLS)
+	@echo "cabb95bd501f6dc303fcf1e8d9ddc41eff5f29753a55c1e0471284b1ed834026  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

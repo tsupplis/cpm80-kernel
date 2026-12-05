@@ -1,23 +1,20 @@
 TOOLS=dump.com
-ZXCC=zxcc
-MAC=$(ZXCC) ../../dev/mac.com
+TNYLPO=tnylpo
+MAC=$(TNYLPO) -n ../../dev/mac.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-HEXCOM=../../tools/hexcom
-
-$(HEXCOM):
-	$(MAKE) -C ../../tools $(@F)
+HEXCOM=pcdev_hexcom
 
 %.hex: %.asm Makefile
 	$(RM) $@
 	$(MAC) $*
 	test -s $@
 
-%.com: %.hex $(HEXCOM)
-	$(HEXCOM) $@ < $<
+%.com: %.hex
+	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
 # SHA-256 of dump.com in cpm22bin_unix.zip

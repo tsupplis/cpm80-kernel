@@ -1,26 +1,24 @@
 TOOLS=ed.com
-ZXCC=zxcc
-MAC=$(ZXCC) ../../dev/mac.com
+TNYLPO=tnylpo
+MAC=$(TNYLPO) -n ../../dev/mac.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-HEXCOM=../../tools/hexcom
-HEXPAT=../../tools/hexpat
+HEXCOM=pcdev_hexcom
+HEXPAT=pcdev_hexpat
 
-$(HEXCOM) $(HEXPAT):
-	$(MAKE) -C ../../tools $(@F)
+ISIS ?= isis
+PLM80 = :F1:plm80
+ifdef PLM80DIR
+export ISIS_F4 := $(PLM80DIR)
+PLM80 = :F4:plm80
+endif
 
-# Thames assigns compiler, assembler and system utilities to F1, F2 and F3.
-ISISROOT ?= $(abspath $(dir $(shell command -v isis))/../share/isis)
-PLM80DIR ?= $(HOME)/Projects/Emulation/intel80tools/itools/plm80/3.1
-THAMES ?= $(ISISROOT)/thames
-ISIS=env ISIS_F0="$(CURDIR)" ISIS_F1="$(PLM80DIR)" ISIS_F2="$(ISISROOT)/asm" ISIS_F3="$(ISISROOT)/utils" "$(THAMES)"
-
-%.obj: %.plm Makefile $(PLM80DIR)/plm80
+%.obj: %.plm Makefile
 	$(RM) $@
-	$(ISIS) :F1:plm80 $< optimize debug 'workfiles(:F0:,:F0:)'
+	$(ISIS) $(PLM80) $< optimize debug 'workfiles(:F0:,:F0:)'
 	test -s $@
 	grep -Eiq 'PL/M-?80.*V3\.1' $*.lst
 	grep -Eiq '^[[:space:]]*0 PROGRAM ERROR' $*.lst
@@ -51,8 +49,9 @@ ed.mod: ed.obj mcd80p.obj
 	$(MAC) $*
 	test -s $@
 
-ed.com: ed.hex ed20pat.hex $(HEXCOM) $(HEXPAT)
-	$(HEXCOM) ed.bin < ed.hex
+ed.com: ed.hex ed20pat.hex
+	HEXCOM_NO_PAD=1 $(HEXCOM) ed
+	mv ed.com ed.bin
 	$(HEXPAT) ed.bin $@ < ed20pat.hex
 
 check: all

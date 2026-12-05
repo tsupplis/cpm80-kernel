@@ -4,20 +4,18 @@ TOOLS=pip.com
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-HEXCOM=../../tools/hexcom
+HEXCOM=pcdev_hexcom
 
-$(HEXCOM):
-	$(MAKE) -C ../../tools $(@F)
+ISIS ?= isis
+PLM80 = :F1:plm80
+ifdef PLM80DIR
+export ISIS_F4 := $(PLM80DIR)
+PLM80 = :F4:plm80
+endif
 
-# Thames assigns compiler, assembler and system utilities to F1, F2 and F3.
-ISISROOT ?= $(abspath $(dir $(shell command -v isis))/../share/isis)
-PLM80DIR ?= $(HOME)/Projects/Emulation/intel80tools/itools/plm80/3.1
-THAMES ?= $(ISISROOT)/thames
-ISIS=env ISIS_F0="$(CURDIR)" ISIS_F1="$(PLM80DIR)" ISIS_F2="$(ISISROOT)/asm" ISIS_F3="$(ISISROOT)/utils" "$(THAMES)"
-
-%.obj: %.plm Makefile $(PLM80DIR)/plm80
+%.obj: %.plm Makefile
 	$(RM) $@
-	$(ISIS) :F1:plm80 $< optimize debug 'workfiles(:F0:,:F0:)'
+	$(ISIS) $(PLM80) $< optimize debug 'workfiles(:F0:,:F0:)'
 	test -s $@
 	grep -Eiq 'PL/M-?80.*V3\.1' $*.lst
 	grep -Eiq '^[[:space:]]*0 PROGRAM ERROR' $*.lst
@@ -43,12 +41,21 @@ pip.mod: pip.obj mcd80p.obj
 	$(ISIS) :F3:objhex $< to $@
 	test -s $@
 
-%.com: %.hex $(HEXCOM)
-	$(HEXCOM) $@ < $<
+# The DRI overlays address the published PL/M-80 3.1 image.
+pipfix.hex: pipfix.asm Makefile
+	$(RM) $@
+	tnylpo -n ../../dev/mac.com pipfix
+	test -s $@
+
+pip.com: pip.hex pipfix.hex
+	HEXCOM_NO_PAD=1 $(HEXCOM) pip
+	mv pip.com pip.bin
+	@echo "7bb0ed1d9aed5bf6ff41dfbb74b909feae49d66bedc7445ab48365fbdda87b38  pip.bin" | shasum -a 256 -c -
+	pcdev_hexpat pip.bin $@ < pipfix.hex
 
 check: all
-# SHA-256 of pip.com in cpm22bin_unix.zip
-	@echo "7bb0ed1d9aed5bf6ff41dfbb74b909feae49d66bedc7445ab48365fbdda87b38  $(TOOLS)" | shasum -a 256 -c -
+# Unix distribution with DRI patches 04, 05 and 06.
+	@echo "289ec671d59dbf3150a1808b7a90ddd00c28fa7f5967492c7b18a327ee512db1  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
-	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst
+	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst pip.bin

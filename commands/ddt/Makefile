@@ -1,18 +1,14 @@
 TOOLS=ddt.com
-ZXCC=zxcc
-MAC=$(ZXCC) ../../dev/mac.com
-RMAC=$(ZXCC) ../../dev/rmac.com
-LINK80=$(ZXCC) ../../dev/link.com
+TNYLPO=tnylpo
+MAC=$(TNYLPO) -n ../../dev/mac.com
+RMAC=$(TNYLPO) ../../dev/rmac.com
+LINK80=$(TNYLPO) ../../dev/link.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-HEXCOM=../../tools/hexcom
-HEXPAT=../../tools/hexpat
-
-$(HEXCOM) $(HEXPAT):
-	$(MAKE) -C ../../tools $(@F)
+HEXPAT=pcdev_hexpat
 
 %.hex: %.asm Makefile
 	$(RM) $@
@@ -26,10 +22,12 @@ $(HEXCOM) $(HEXPAT):
 
 ddt.spr: ddt1asm.rel ddt2mon.rel
 	$(RM) $@
-	$(LINK80) 'ddt.spr=ddt1asm,ddt2mon[OS]'
+	# LINK treats readable stdin (including EOF) as a user abort.
+	mkfifo $@.in
+	trap '$(RM) $@.in' 0; $(LINK80) 'ddt.spr=ddt1asm,ddt2mon[OS]' <> $@.in
 	test -s $@
 
-ddt.com: ddt.spr ddt0mov.hex $(HEXPAT)
+ddt.com: ddt.spr ddt0mov.hex
 	$(HEXPAT) $< $@ < ddt0mov.hex
 
 check: all
@@ -37,4 +35,4 @@ check: all
 	@echo "e826b7873b0cdbb9638eab78dc39562512155fd601ac0799e6087d7af105c980  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
-	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr
+	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in
