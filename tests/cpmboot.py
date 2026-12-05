@@ -6,6 +6,7 @@ a disposable floppy. Both kernels are installed byte for byte.
 """
 
 from contextlib import contextmanager
+import os
 import re
 import shutil
 import subprocess
@@ -98,8 +99,12 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         # Wait in BDOS console input so the monitor can inspect attributes.
         shutil.copyfile(KERNEL.parent / 'tests/vt52.asm', folder / 'video.asm')
         run('tnylpo', '-n', KERNEL.parent / 'dev/mac.com', 'video')
-        run('pcdev_hexcom', 'video')
-        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'video.com', '0:VIDEO.COM')
+        # Build VIDEO.COM in the guest and compare its program bytes after shutdown.
+        subprocess.run(['pcdev_hexcom', 'video'], cwd=folder, check=True,
+                       env=dict(os.environ, HEXCOM_NO_PAD='1'), stdout=subprocess.PIPE)
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'video.hex', '0:VIDEO.HEX')
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
+            KERNEL.parent / 'commands/hexcom/hexcom.com', '0:HEXCOM.COM')
     if hd_stage:
         pip = KERNEL.parent / 'commands/pip/pip.com' if direct80 else ref / 'commands/pip/pip.cmd'
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', pip, '0:' + pip.name.upper())
@@ -162,6 +167,8 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
             wait('save 1 copy.com', prompt=True)
             command('dir copy.com')
             wait('COPY     COM')
+            command('hexcom video')
+            wait('RECORDS WRITTEN', prompt=True)
             command('video')
             wait('VT52 READY')
             frame = (folder / 'screen.bin').read_bytes()
@@ -203,6 +210,10 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         run(sys.executable, ref / 'tools/cpm86twist.py', 'untwist', 'boot.img', 'result.img')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:COPY.COM', 'copy.com')
         assert (folder / 'copy.com').read_bytes() == probe, 'SAVE payload differs'
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:VIDEO.COM', 'guest.com')
+        program = (folder / 'video.com').read_bytes()
+        actual = (folder / 'guest.com').read_bytes()
+        assert actual.startswith(program) and len(actual) == (len(program)+127)//128*128, 'HEXCOM output'
     if format_floppy:
         run('psi', 'target.psi', '-O', 'raw', '-o', 'formatted.img')
         data = (folder / 'formatted.img').read_bytes()

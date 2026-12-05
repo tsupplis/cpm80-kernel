@@ -1,4 +1,4 @@
-SUBDIRS=asm ddt dump ed load pip stat submit xsub movcpm sysgen dform ver80
+SUBDIRS=asm ddt dump ed hexcom load pip stat submit xsub movcpm sysgen dform ver80
 
 all check clean:
 	set -e; for d in $(SUBDIRS); do $(MAKE) -C $$d $@; done

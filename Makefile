@@ -17,9 +17,9 @@ clean:
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
-OS_CMDS = asm ddt dump ed load pip stat submit xsub dform ver80
+OS_CMDS = asm ddt dump ed hexcom load pip stat submit xsub dform ver80
 OS_FILES = $(foreach c,$(OS_CMDS),commands/$(c)/$(c).com)
-DEV_FILES = $(wildcard dev/*.com dev/*.rel) commands/ed/ed.com commands/pip/pip.com commands/submit/submit.com
+DEV_FILES = $(wildcard dev/*.com dev/*.rel) commands/ed/ed.com commands/hexcom/hexcom.com commands/pip/pip.com commands/submit/submit.com
 MEDIA_SRC = Makefile diskdefs tools/mkmedia.py tools/mk320.py tools/cpm86twist.py kernel/boot.bin kernel/loader.bin
 MKMEDIA = python3 -B tools/mkmedia.py --boot kernel/boot.bin --loader kernel/loader.bin
 
@@ -36,9 +36,9 @@ $(DEV_IMGS): cpm80-%-dev.img: $(DEV_FILES) $(MEDIA_SRC)
 
 dist: images
 	$(RM) disks.tmp.zip
-	zip -q disks.tmp.zip $(OS_IMGS) $(DEV_IMGS) README.md images/cpm80.png images/mbasic80.png LICENSE*.md diskdefs cpm80.cfg cpm80-pce tools/cpm86twist.py kernel/cpm80.sys kernel/cpmboot.sys
+	zip -q disks.tmp.zip $(OS_IMGS) $(DEV_IMGS) README.md images/cpm80.png images/mbasic80.png LICENSE*.md diskdefs cpm80.cfg cpm80 tools/cpm86twist.py kernel/cpm80.sys kernel/cpmboot.sys
 	mv disks.tmp.zip disks.zip
 
 test: test-320
 test-320 test-720 test-1440: test-%: images
-	./cpm80-pce $*
+	./cpm80 $*

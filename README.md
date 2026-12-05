@@ -56,7 +56,7 @@ The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 st
 
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities, `DFORM.COM` and `VER80.COM`. The development disk contains the assemblers, linker, BASIC tools, runtime libraries, ED, PIP and SUBMIT.
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities, `DFORM.COM` and `VER80.COM`. The development disk contains the assemblers, linker, BASIC tools, runtime libraries, ED, PIP and SUBMIT. Both disks include Digital Research’s HEXCOM 3.0, built from `HEXCOM.ASM` in `cpm3-s.zip`. At the CP/M prompt, `HEXCOM NAME` converts `NAME.HEX` to `NAME.COM`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |
