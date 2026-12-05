@@ -5,6 +5,13 @@
 	lxi	d,9	; WBOOT+9 is CONOUT
 	dad	d
 	shld	putch+1
+	; Hide the status row, change user through BDOS, then show it again.
+	; The CCP was in user zero when it started this transient.
+	mvi c,2! mvi e,27! call 5
+	mvi c,2! mvi e,'0'! call 5
+	mvi c,32! mvi e,17! call 5
+	mvi c,2! mvi e,27! call 5
+	mvi c,2! mvi e,'1'! call 5
 	lxi	h,stream
 outloop:mov	a,m
 	ora	a

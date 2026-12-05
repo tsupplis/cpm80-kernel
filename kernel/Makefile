@@ -37,6 +37,13 @@ cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86
 	awk '/^:00....01/{nextfile} /^:/{print} END{print ":00000001FF"}' $^ > $@
 
 cpm80.h86 pcvideo.h86 pchdisk.h86: pcio.lib
+pcvideo.h86: bdosusr.lib
+# Export the live user byte from the assembled V20 BDOS. MAC emits its
+# symbol map alongside the HEX file. Recover it if removed independently.
+bdos80.sym: bdos80.hex
+	@test -s $@ || $(MAC) bdos80
+bdosusr.lib: bdos80.sym
+	awk '{for (i=2; i<=NF; i++) if ($$i == "USRCODE") {addr=$$(i-1); n++}} END {if (n!=1 || addr !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/) exit 1; print "usraddr equ 0" addr "h"}' $< > $@
 cpm80.h86: pcdisks.lib
 
 cpm80.sys: cpm80k.h86 core80.bin
@@ -87,6 +94,7 @@ check: all bdosorg.bin
 	shasum -a 256 -c boot.sha
 
 clean:
+	$(RM) bdosusr.lib
 	$(RM) ccp80.asm bdos80.asm ccp80.com bdos80.com v20bios.com
 	$(RM) cpm80.sys cpmboot.sys cpm80k.cmd cpmboot.cmd *.bin
 	$(RM) ccpimg.com bdos.com bdosorg.com *.hex *.prn *.sym *.h86 *.lst *.ref movcpm1.com

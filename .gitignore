@@ -25,6 +25,7 @@ rom
 /kernel/cpm80.sys
 /kernel/ccp80.asm
 /kernel/bdos80.asm
+/kernel/bdosusr.lib
 /kernel/ccp80.com
 /kernel/bdos80.com
 /kernel/v20bios.com

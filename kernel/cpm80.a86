@@ -75,6 +75,7 @@ memory:	push	ax
 	mov	es:word ptr .208h,offset trap
 	mov	es:word ptr .20ah,cs
 	sti
+	mov	es,bank		; video reads the active user from the 8080 BDOS
 	call	vidinit
 	mov	ds,bank
 	db	0fh,0ffh,80h	; NEC BRKEM 80h

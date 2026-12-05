@@ -129,7 +129,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         screen = wait(expected)
         if not key:
             assert 'Select 1 or 2' not in screen, screen
-        if expected == 'CP/M-80 2.2 for NEC V20':
+        if expected == 'CP/M-80 V2.2 U0':
             screen = wait('A>', prompt=True)
             rows = [row.rstrip() for row in screen.splitlines()[:24]]
             load = 'Loading CPM.SYS' if direct80 else 'Loading CPM80.SYS'
@@ -147,6 +147,15 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
             command('dir')
             wait('CPM      SYS', prompt=True)
         if direct80:
+            for user in (15, 3, 0):
+                command(f'user {user}')
+                status = f' CP/M-80 V2.2 U{user}'
+                # Check the whole status row so a stale tens/units digit,
+                # a clock or a date cannot hide behind a prefix match.
+                screen = wait(status, prompt=True)
+                assert screen.splitlines()[24].rstrip() == status, screen
+                frame = (folder / 'screen.bin').read_bytes()
+                assert frame[3841:3841+2*len(status):2] == bytes([14])*len(status)
             command('probe')
             wait('WARM BOOT TEST', prompt=True)
             command('save 1 copy.com')
@@ -161,7 +170,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
                 return frame[i:i+2]
             assert cell(5, 10) == b'X\x0e' and cell(5, 11) == b'Y\x07'
             assert cell(1, 0) == b'Z\x0e' and cell(23, 79) == b'Q\x07'
-            assert frame[3840:3840+len(title)*2:2] == title
+            assert frame[3840::2].rstrip() == b' CP/M-80 V2.2 U17'
             send('key Return')
             wait('VT52 DONE', prompt=True)
         if hd_stage:
@@ -207,7 +216,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
 
 
 
-def check_media(ref, folder, size):
+def check_media(ref, folder, size, minimum_ram=False):
     """Boot the shipped pair using the distributed machine configuration.
 
     Copy both images before writing. Copy ED from B to A in the guest and
@@ -219,11 +228,14 @@ def check_media(ref, folder, size):
     shutil.copyfile(root / 'diskdefs', folder / 'diskdefs')
     (folder / 'rom').symlink_to(ref / 'rom')
     cfg = (root / 'cpm80.cfg').read_text()
+    if minimum_ram:
+        cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', r'\g<1>80K', cfg)
+        assert count == 1, 'Expected one RAM definition in cpm80.cfg'
     cfg += f'\ndisk {{ drive=0 type="auto" file="cpm80-{size}.img" }}\n'
     cfg += f'disk {{ drive=1 type="auto" file="cpm80-{size}-dev.img" }}\n'
     (folder / 'test.cfg').write_text(cfg)
     with guest(folder) as console:
-        console.wait('CP/M-80 2.2 for NEC V20', prompt=True)
+        console.wait('CP/M-80 V2.2 U0', prompt=True)
         console.command('ver80')
         screen = console.wait('TPA Size (58.7K)', prompt=True)
         rows = [row.rstrip() for row in screen.splitlines()]
@@ -236,6 +248,21 @@ def check_media(ref, folder, size):
         console.wait('MAC      COM', prompt=True)
         console.command('b:pip a:medtest.com=b:ed.com')
         console.wait('b:pip a:medtest.com=b:ed.com', prompt=True, timeout=60)
+        if size == 320:
+            # Time varies by host. Check the actual B: sector transfers while
+            # loading BASIC, including the single-sector path on an 80K PC.
+            console.send('log int 13 1')
+            console.command('b:mbasic80')
+            screen = console.wait('Ok', at_cursor=True)
+            assert 'BASIC-80 Rev.' in screen, screen
+            trace = (folder / 'pce.log').read_text(errors='replace')
+            reads = re.findall(r'int 13 \[AX=02([0-9A-F]{2}) BX=\w+ CX=\w+ DX=\w\w01\b', trace)
+            assert reads, 'No reads from BIOS drive B while loading BASIC'
+            sectors = ((root / 'dev/mbasic80.com').stat().st_size + 511) // 512
+            if minimum_ram:
+                assert set(reads) == {'01'} and len(reads) < 2 * sectors, reads
+            else:
+                assert '08' in reads and len(reads) < sectors, reads
     data = folder / f'cpm80-{size}.img'
     if size == 320:
         logical = folder / 'logical.img'
@@ -251,12 +278,15 @@ def check_media(ref, folder, size):
 def main():
     ref = Path(sys.argv[1]).resolve()
     both = ('CPM80.SYS', 'CPM86.SYS')
-    cpm80 = 'CP/M-80 2.2 for NEC V20'
+    cpm80 = 'CP/M-80 V2.2 U0'
     if sys.argv[2:] == ['--media']:
         for size in (320, 720, 1440):
             with tempfile.TemporaryDirectory() as tmp:
                 check_media(ref, Path(tmp), size)
             print(f'PASS {size}K OS boot, VER80, dev directory and cross-drive copy', flush=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_media(ref, Path(tmp), 320, minimum_ram=True)
+        print('PASS 80 KiB RAM: sector reads, cross-drive copy and BASIC launch', flush=True)
         return
     if len(sys.argv) == 4 and sys.argv[2] == '--hard':
         original = Path(sys.argv[3]).read_bytes()

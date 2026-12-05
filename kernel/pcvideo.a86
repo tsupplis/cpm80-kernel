@@ -6,6 +6,7 @@
 ; Public entries (pcio.lib): initialize, output CL, poll/read keyboard in AL.
 	cseg
 	include pcio.lib
+	include bdosusr.lib
 	org	vidorg
 	jmp	initvideo
 	jmp	VIDOUT
@@ -19,8 +20,10 @@ esc	equ	27
 TRUE	equ	0ffh
 FALSE	equ	0
 ERASE_ATTR equ	7fh
-VIDOUT:	jmp	word ptr STATE
+VIDOUT:	call	refreshuser
+	jmp	word ptr STATE
 initvideo:
+	mov	userseg,es	; segment containing the running 8080 BDOS
 	mov	ah,0fh
 	int	10h
 	cmp	al,3
@@ -80,6 +83,7 @@ signchar:
 signend:
 	ret
 KEYSTAT:
+	call	refreshuser
 	push	si
 	mov	si,word ptr KEYPTR	; pointer into PFK buffer
 	mov	al,[si]			; peek at next byte
@@ -105,6 +109,7 @@ KEYSTAT2:
 ; Scan code maps to a programmable function key string.
 
 KEYIN:
+	call	refreshuser
 	push	si
 
 KEYIN1:
@@ -765,6 +770,39 @@ VPCOMP:
 	mov	word ptr STATE,offset VIDNORM
 	ret				; To normalacy
 
+; Read the live function-32 user without reentering BDOS from its BIOS.
+; Update the saved title even while hidden. Redraw only on a change and
+; preserve the caller's console character, parser state and cursor.
+refreshuser:
+	push	es
+	mov	es,userseg
+	mov	al,es:byte ptr .usraddr
+	pop	es
+	cmp	al,lastuser
+	je	userdone
+	mov	lastuser,al
+	aam			; AH = decimal tens, AL = units
+	add	al,'0'
+	or	ah,ah
+	jz	userstore
+	add	ah,'0'
+	xchg	al,ah
+userstore:
+	mov	word ptr digits80,ax
+	cmp	bosflag,0
+	je	userdone
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	call	statusrow
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+userdone:
+	ret
+
 PFKSCAN	db	'SRQPOMKIHGDCBA@?>=<;'
 
 PFKTABLE	db	'DIR A:',CR,0,'............'	; F1
@@ -862,7 +900,10 @@ CURCUR	dw	0607h
 CURLON	dw	0607h
 CURLOFF	dw	2607h
 bosflag	db	0ffh
-title80	db	' CP/M-80 2.2 for NEC V20',0
+userseg	dw	0
+lastuser db	0
+title80	db	' CP/M-80 V2.2 U'
+digits80 db	'0',0,0
 signon	db	CR,LF,LF,'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
 	db	CR,LF,'Copyright (C) 1976-1980, Digital Research',CR,LF,0
 	end

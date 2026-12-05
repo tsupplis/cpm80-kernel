@@ -16,6 +16,12 @@ The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from
 
 ## Build
 
+| Project | Description |
+| --- | --- |
+| [cpm86-crossdev](https://github.com/tsupplis/cpm86-crossdev) | Cross-development toolkit for building the kernel, commands and distribution |
+| [Intel tools](https://github.com/ogdenpm/intel80tools) | PL/M-80 3.1 compiler and ISIS tools for rebuilding the PL/M commands |
+| [pce-286](https://github.com/tsupplis/pce-286) | NEC V20 emulator for interactive boot and regression tests |
+
 The layout follows `ccpm86-kernel`. The top-level Makefile delegates to `kernel/` and `commands/`. Each command has a self-contained Makefile with `all`, `check` and `clean`. Outputs are written beside the sources. Both the build and its checks run with the project’s entire `local/` directory absent.
 
 ```sh
@@ -25,9 +31,9 @@ make -C commands/ed check
 make clean
 ```
 
-The build uses GNU Make, pcdev_hexcom, pcdev_hexpat, Perl (CCP HEX addresses only), TNYLPO (for MAC, RMAC and LINK), the CP/M-86 cross tools (`cpm86_asm86`, `cpm86_gencmd`, `pcdev_h862bin`) and shasum. PL/M commands use Thames with the ISIS tools and PL/M-80 3.1. The Makefiles invoke `isis` by name. If its default compiler differs, set `PLM80DIR` externally to the directory containing PL/M-80 3.1 and its overlays. Compiler scratch files use the command's own directory.
+The Makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
 
-`make check` compares CCP and frozen BDOS to MOVCPM1.COM, both PC boot stages to their donor hashes, and maintained BDOS and commands to their expected historical or DRI-patched bytes. VER80 builds with `cpm_asm80` and `pcdev_hexcom`. Separate checks cover the MOVCPM relocator prefix and SYSGEN's emitted bytes. The sample CBIOS also assembles. [Source choices and patch review](patches.md)
+[Source choices and patch review](patches.md)
 
 ## Boot
 
@@ -46,7 +52,7 @@ With both kernels installed, the selector offers **1 for CP/M-80** and
 With neither installed it reports the missing files. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 
-The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow system name. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
+The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
 ## Distribution and visual boot
 
@@ -61,6 +67,8 @@ The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 st
 For a visual boot in PCE, run `./cpm80-pce 320` beside the images. Substitute `720` or `1440` for the other pairs. The launcher uses `cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
 
 ## Disk support
+
+The floppy BIOS reads one side of a track at a time when there is room between the kernel and the 8080 memory bank. At the 80 KiB minimum it caches one 512-byte sector. If a track read fails, it retries the sector the program requested. Writes reach the disk before the BIOS returns.
 
 The OS and development floppies use CP/M-86 filesystem layouts. `DFORM B: [320]` formats a 320 KiB disk and verifies the result. It accepts drives A and B only. The new disk has the boot sector and loader. Copy the intended system file to it as `CPM.SYS` to make it bootable.
 
@@ -108,19 +116,6 @@ python3 tests/cpmboot.py ../cpm86-kernel --hard "$CPM86_HD_IMAGE"
 | `deblock.asm` | `DEBLOCK.ASM` | Historical blocking/deblocking example |
 | `diskdef.lib` | `DISKDEF.LIB` | Historical disk-definition macros |
 
-### Binary comparison
-
-In a temporary directory, the archived `MAC.COM` ran under ZXCC against the two unmodified source members using `zxcc mac.com os2ccp` and `zxcc mac.com os3bdos`. Both runs reported end of assembly. The comparison checked the Intel HEX checksums, placed each data record at its assembly address, filled reserved bytes and tail padding with zero, and compared the full module slots with the system image embedded in MOVCPM. Offsets below are from the start of the COM **file**.
-
-| Module | Assembly origin | Reference in `MOVCPM1.COM` | Exact match | SHA-256 of compared bytes |
-| --- | ---: | ---: | ---: | --- |
-| CCP | 0000h | 0900h | 2,048 / 2,048 | `8eb7cc496850d69a33fcbd751d53965fb502eb57f5513690b0f7134253e07f4d` |
-| BDOS | 0800h | 1100h | 3,584 / 3,584 | `449ddeeda1a9c1cc9cd0a093cdf470f2fed0e6651394e5b33674952838e5e442` |
-
-`MOVCPM.COM` carries a second reference. Its six-byte serial fields contain `00 16 00 00 18 C1` at CCP offset 0328h and BDOS offset 0000h. The corresponding fields in `MOVCPM1.COM` and the frozen build are all zero. Those six differing bytes across the two modules account for the entire difference between the two 9,728-byte COM files.
-
-The Unix source adapts both origins to relocatable sections and changes the BDOS BIOS-base expression for RMAC. For an independent local cross-check, the Unix SPR payloads also match the emitted bytes at these origins after applying their relocation bitmaps. These byte comparisons establish the pre-port baseline.
-
 ## Command sources and binary references
 
 The historical source collection provides the following modules. The five PL/M commands also have address-to-source-line listings (`.LIN`). The binary comparison column compares the full files in `base/` and the supplied Unix binary archive, including padding. The project Makefiles check the rebuilt bytes. PCE media tests exercise VER80 and PIP on the V20.
@@ -141,14 +136,6 @@ The historical source collection provides the following modules. The five PL/M c
 
 The Unix binary README attributes DDT and XSUB differences to the contents of unused areas. The counts above are direct comparisons. Classifying each differing byte would require the corresponding assembly and link maps. MOVCPM and SYSGEN are historical installation references. The PC uses the CP/M-86 boot track and a filesystem-resident system image.
 
-### Build references
-
-The Unix archive's `Makefile` and `making.txt` give an existing rebuild path for nine commands. The five PL/M commands use PL/M-80, the ISIS linker/locator, PLM80.LIB and a small assembly BDOS binding (`mcd80.asm` or `mcd80p.asm`). The build notes specify compiler 3.1 for historical binary comparisons and use Thames and ZXCC. The build invokes the locally installed tools through the paths described above.
-
-A second route uses Mark Ogden's C ports of PL/M-80 4.0 and the Intel assembler, the reconstructed `systemlib.asm`, and two link addresses to derive DDT's relocation bitmap. That command toolchain can be evaluated independently of the verified MAC kernel build. The upstream BDOS enables deblocking patch 1 by default, so its build settings matter for comparisons. [ivop/cpm22-from-source](https://github.com/ivop/cpm22-from-source)
-
-A separate verification source reformats CCP and BDOS for Macro Assembler AS. Its maintainer reports agreement with several distribution disks apart from serialization. [brouhaha/cpm22](https://github.com/brouhaha/cpm22)
-
 ## IBM PC and V20 adaptation
 
 The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
@@ -164,3 +151,29 @@ The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179c
 The 320 KiB medium has 40 cylinders, two heads, eight 512-byte sectors per track, 32 logical 128-byte records per track, 2,048-byte allocation blocks and 64 directory entries. Logical tracks 0–39 traverse head 0 forwards. Tracks 40–79 traverse head 1 from cylinder 39 down to 0. One reserved logical track provides 4,096 bytes. CCP and BDOS alone occupy 5,632 bytes in the historical layout. The donor puts its boot sector and loader in the reserved track and stores the system image in the filesystem. The V20 system uses that same loader and filesystem layout.
 
 The sibling's `cpm80/asm.com` matches the historical ASM exactly. Its DDT differs in six bytes and its LOAD adds 63 bytes of 1Ah. For consistent provenance, all `base/` binaries come from `cpm2-plm.zip`. The nine sibling binaries and the Unix-source RMAC are in `dev/`. Its LINK matches archived LINK, while its MAC differs in ten bytes. The original inventory comparison used archived MAC. The maintained Makefile uses the sibling MAC and checks the frozen and DRI-patched BDOS separately.
+
+---
+
+## Companion projects
+
+| Project | Description |
+|---------|-------------|
+| [cpm86-kernel](https://github.com/tsupplis/cpm86-kernel)     | CP/M-86 1.1 distribution rebuilt from patched and reconstituted sources |
+| [cpm80-kernel](https://github.com/tsupplis/cpm80-kernel)     | CP/M-80 2.2 distribution for v20 rebuilt from patched and reconstituted sources |
+| [ccpm86-kernel](https://github.com/tsupplis/ccpm86-kernel)         | CCP/M-86 3.1 distribution rebuilt from patched and reconstituted sources |
+| [cdos41-kernel](https://github.com/tsupplis/cdos41-kernel)         | Concurrent DOS 4.1 distribution rebuilt from patched and reconstituted sources |
+| [cpm86-speedstart](https://github.com/tsupplis/cpm86-speedstart)     | CP/M-86 speedstart example and reconstituted sources |
+| [cpm86-crossdev](https://github.com/tsupplis/cpm86-crossdev) | Unix CP/M-86 cross development project (compilers, emulation and tools) |
+| [cpm86-hacking](https://github.com/tsupplis/cpm86-hacking)   | CP/M-86 miscellaneous tools and PCE emulator helpers |
+| [cpm86-cmdtools](https://github.com/tsupplis/cpm86-cmdtools) | CP/M-86 `.cmd` file manipulation tools |
+| [cpm86-ports](https://github.com/tsupplis/cpm86-ports)       | CP/M-86 application ports in C and assembler |
+| [cpm86-vi](https://github.com/tsupplis/cpm86-vi)             | STevie vi port for CP/M-86 and PC-DOS |
+| [cpm86-msbasic](https://github.com/tsupplis/cpm86-msbasic)   | A recreation of MSBASIC-86 for CP/M-86 and PC-DOS 1.1 from gwbasic sources |
+| [cpm86-menu](https://github.com/tsupplis/cpm86-menu)   | A submit replacement and a menu system for submit orchestration for CP/M-86 1.1 |
+| [cpm86-make](https://github.com/tsupplis/cpm86-make)   | A simple submit based make tool for CP/M-86 |
+| [pcdos11-hacking](https://github.com/tsupplis/pcdos11-hacking) | PC-DOS 1.1 distribution, tools and notes |
+| [msdos40-kernel](https://github.com/tsupplis/msdos40-kernel) | MS-DOS 4.0 distribution, tools and notes |
+
+## License
+
+CP/M-derived material is covered by the [CP/M license](LICENSE.md); other material uses the [MIT license](LICENSE-bis.md), unless specified otherwise in a subdirectory.
