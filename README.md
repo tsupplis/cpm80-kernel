@@ -1,5 +1,11 @@
 # CP/M-80 2.2 for the NEC V20
 
+**This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30.**
+The OS floppies boot the standalone CP/M-80 kernel by default. The release
+includes CP/M-80 and its optional 8086 boot selector. **You supply CP/M-86
+from your own installation** for dedicated CP/M-86 or dual boot.
+
+
 The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from the frozen sources and match the kernel carried by the archived `MOVCPM1.COM`. The standalone V20 system uses this CCP and the patched 8080 BDOS, with a native IBM PC startup and 320K floppy BIOS.
 
 ## Build
@@ -17,11 +23,22 @@ The build uses GNU Make, pcdev_hexcom, pcdev_hexpat, Perl (CCP HEX addresses onl
 
 `make check` compares CCP and frozen BDOS to MOVCPM1.COM, both PC boot stages to their donor hashes, and maintained BDOS and commands to their expected historical or DRI-patched bytes. Separate checks cover the MOVCPM relocator prefix and SYSGEN's emitted bytes. The sample CBIOS also assembles. [Source choices and patch review](patches.md)
 
-## Booting a 320K floppy
+## Boot
 
-Install `kernel/cpm80.sys` as `CPM.SYS` for direct CP/M-80 boot. Installing the sibling CP/M-86 system under that same name boots CP/M-86. Both use the original CP/M-86 boot sector and second-stage loader.
+All three configurations use the same CP/M-86 boot sector and loader. The
+loader opens `CPM.SYS` in user area 0. The contents of that file determine
+what starts. Use a copy of the OS floppy when changing configurations.
 
-For a menu, build `make -C kernel cpmboot.sys` and install that file as `CPM.SYS`. Copy the standalone kernels to user zero as `CPM80.SYS` and `CPM86.SYS`. The selector offers both when present, boots a sole kernel automatically, and reports when both are missing.
+| Configuration | Install as `CPM.SYS` | Other system files in user 0 |
+| --- | --- | --- |
+| Dedicated CP/M-86 | A byte-for-byte copy of **your own** CP/M-86 `CPM.SYS` | None required |
+| Dedicated CP/M-80 (shipped default) | A byte-for-byte copy of this project's `kernel/cpm80.sys` | None required |
+| CP/M-Boot selector | A byte-for-byte copy of this project's `kernel/cpmboot.sys` | Copy this project's kernel as `CPM80.SYS` and **your own unchanged CP/M-86 kernel** as `CPM86.SYS` |
+
+With both kernels installed, the selector offers **1 for CP/M-80** and
+**2 for CP/M-86**. With one installed it starts that kernel automatically.
+With neither installed it reports the missing files. Each kernel starts in
+native x86 mode. CP/M-80 then enters V20 8080 mode.
 
 The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. This version supports drive A on a 320K floppy and requires at least 80 KiB of conventional memory.
 

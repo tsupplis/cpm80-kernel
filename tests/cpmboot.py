@@ -18,7 +18,7 @@ KERNEL = Path(__file__).resolve().parents[1] / 'kernel'
 
 def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_stage=None, hd_geometry=None):
     def run(*args):
-        subprocess.run(args, cwd=folder, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
     (folder / 'diskdefs').write_bytes((ref / 'diskdefs').read_bytes())
     run(sys.executable, ref / 'tools/mk320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',

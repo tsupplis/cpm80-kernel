@@ -351,8 +351,10 @@ readmark:
 	int	13h
 	pop	di
 	pop	bx
-	jc	fdabsent
-	mov	si,dpb0
+	jnc	marker
+	xor	al,al
+	ret
+marker:	mov	si,dpb0
 	cmp	byte ptr buffer+511,1
 	jne	extended
 	mov	si,dpb1
