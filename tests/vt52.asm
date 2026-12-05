@@ -17,7 +17,11 @@ putch:	call	0
 	jmp	outloop
 hold:	mvi	c,1
 	call	5
+	lxi	d,finish
+	mvi	c,9
+	call	5
 	jmp	0
+finish:	db	27,'EVT52 DONE',13,10,'$'
 stream:	db	27,'E'
 	rept	26
 	db	'scroll',13,10

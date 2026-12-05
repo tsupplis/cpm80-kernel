@@ -28,3 +28,7 @@ rom
 /kernel/ccp80.com
 /kernel/bdos80.com
 /kernel/v20bios.com
+/cpm80-*.img
+/disks.zip
+/disks.tmp.zip
+__pycache__/

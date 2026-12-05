@@ -5,6 +5,7 @@ media tools, diskdefs and PCE config are test inputs. Each test uses
 a disposable floppy. Both kernels are installed byte for byte.
 """
 
+from contextlib import contextmanager
 import re
 import shutil
 import subprocess
@@ -14,6 +15,64 @@ import time
 from pathlib import Path
 
 KERNEL = Path(__file__).resolve().parents[1] / 'kernel'
+
+
+class Console:
+    """PCE monitor keyboard and VGA text memory for one disposable guest."""
+    def __init__(self, process, folder):
+        self.proc = process
+        self.folder = folder
+
+    def send(self, command):
+        self.proc.stdin.write((command + '\n').encode())
+        self.proc.stdin.flush()
+
+    def wait(self, marker, prompt=False, timeout=20, at_cursor=False):
+        limit = time.monotonic() + timeout
+        screen = ''
+        frame = self.folder / 'screen.bin'
+        while time.monotonic() < limit and self.proc.poll() is None:
+            frame.unlink(missing_ok=True)
+            self.send(f'c 200000\nsave "{frame}" bin b800:0 fa0')
+            while time.monotonic() < limit and self.proc.poll() is None:
+                if frame.exists() and frame.stat().st_size == 4000:
+                    break
+                time.sleep(.02)
+            else:
+                break
+            data = frame.read_bytes()
+            screen = '\n'.join(data[i:i+160:2].decode('cp437') for i in range(0, 4000, 160))
+            rows = screen.splitlines()
+            text = '\n'.join(rows[:24])
+            found = text.rstrip().endswith(marker) if at_cursor else marker in screen
+            if found and (not prompt or text.rstrip().endswith('A>')):
+                return screen
+        raise AssertionError(f'Waiting for {marker!r}\n{screen}')
+
+    def command(self, line):
+        for char in line:
+            keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal'}.get(char, char)
+            self.send(f'key {keyname}\nc 10000')
+        self.send('key Return')
+
+
+
+@contextmanager
+def guest(folder):
+    with (folder / 'pce.log').open('wb') as log:
+        proc = subprocess.Popen(['pce-ibmpc', '-c', 'test.cfg', '-t', 'null', '-g', 'vga'],
+                                cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log)
+        console = Console(proc, folder)
+        try:
+            yield console
+        finally:
+            if proc.poll() is None:
+                console.send('q')
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
 
 
 def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_stage=None, hd_geometry=None):
@@ -62,108 +121,75 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         cfg = re.sub(r'floppy_disk_drives\s*=\s*\d+', 'floppy_disk_drives = 2', cfg)
         cfg += f'\ndisk {{ drive=128 type="image" file="hard.img" c={cyl} h={heads} s={sectors} }}\n'
     (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
-    with (folder / 'pce.log').open('wb') as log:
-        proc = subprocess.Popen(['pce-ibmpc', '-c', 'test.cfg', '-t', 'null', '-g', 'vga'],
-                                cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log)
-        def send(command):
-            proc.stdin.write((command + '\n').encode())
-            proc.stdin.flush()
-
-        def wait(marker, prompt=False, timeout=20, at_cursor=False):
-            limit = time.monotonic() + timeout
-            screen = ''
-            frame = folder / 'screen.bin'
-            while time.monotonic() < limit and proc.poll() is None:
-                frame.unlink(missing_ok=True)
-                send(f'c 200000\nsave "{frame}" bin b800:0 fa0')
-                while time.monotonic() < limit and proc.poll() is None:
-                    if frame.exists() and frame.stat().st_size == 4000:
-                        break
-                    time.sleep(.02)
-                else:
-                    break
-                data = frame.read_bytes()
-                screen = '\n'.join(data[i:i+160:2].decode('cp437') for i in range(0, 4000, 160))
-                rows = screen.splitlines()
-                text = '\n'.join(rows[:24])
-                found = text.rstrip().endswith(marker) if at_cursor else marker in screen
-                if found and (not prompt or text.rstrip().endswith('A>')):
-                    return screen
-            raise AssertionError(f'Waiting for {marker!r}\n{screen}')
-
-        def command(line):
-            for char in line:
-                keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal'}.get(char, char)
-                send(f'key {keyname}\nc 10000')
+    with guest(folder) as console:
+        wait, send, command = console.wait, console.send, console.command
+        if key:
+            wait('Select 1 or 2')
+            send('key ' + key)
+        screen = wait(expected)
+        if not key:
+            assert 'Select 1 or 2' not in screen, screen
+        if expected == 'CP/M-80 2.2 for NEC V20':
+            screen = wait('A>', prompt=True)
+            rows = [row.rstrip() for row in screen.splitlines()[:24]]
+            load = 'Loading CPM.SYS' if direct80 else 'Loading CPM80.SYS'
+            loader_row = next((i for i, row in enumerate(rows) if row.startswith(load)), None)
+            assert loader_row is not None, screen
+            banner = 'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
+            signon = rows.index(banner)
+            assert signon > loader_row and rows[signon-1] == '', screen
+            assert rows[signon+1:signon+4] == ['Copyright (C) 1976-1980, Digital Research', '', 'A>'], screen
+            assert 'Hardware Supported' not in screen, screen
+            frame = (folder / 'screen.bin').read_bytes()
+            title = (' ' + expected).encode('ascii')
+            assert frame[3840:3840+len(title)*2:2] == title, 'status text'
+            assert frame[3841:3841+len(title)*2:2] == bytes([14])*len(title), 'status colour'
+            command('dir')
+            wait('CPM      SYS', prompt=True)
+        if direct80:
+            command('probe')
+            wait('WARM BOOT TEST', prompt=True)
+            command('save 1 copy.com')
+            wait('save 1 copy.com', prompt=True)
+            command('dir copy.com')
+            wait('COPY     COM')
+            command('video')
+            wait('VT52 READY')
+            frame = (folder / 'screen.bin').read_bytes()
+            def cell(row, column):
+                i = 2 * (80 * row + column)
+                return frame[i:i+2]
+            assert cell(5, 10) == b'X\x0e' and cell(5, 11) == b'Y\x07'
+            assert cell(1, 0) == b'Z\x0e' and cell(23, 79) == b'Q\x07'
+            assert frame[3840:3840+len(title)*2:2] == title
             send('key Return')
-
-        try:
-            if key:
-                wait('Select 1 or 2')
-                send('key ' + key)
-            screen = wait(expected)
-            if not key:
-                assert 'Select 1 or 2' not in screen, screen
-            if expected == 'CP/M-80 2.2 for NEC V20':
-                wait('A>')
-                frame = (folder / 'screen.bin').read_bytes()
-                title = expected.encode('ascii')
-                assert frame[3840:3840+len(title)*2:2] == title, 'status text'
-                assert frame[3841:3841+len(title)*2:2] == bytes([14])*len(title), 'status colour'
-                command('dir')
-                wait('CPM      SYS', prompt=True)
-            if direct80:
-                command('probe')
-                wait('WARM BOOT TEST', prompt=True)
-                command('save 1 copy.com')
-                wait('save 1 copy.com', prompt=True)
-                command('dir copy.com')
-                wait('COPY     COM')
-                command('video')
-                wait('VT52 READY')
-                frame = (folder / 'screen.bin').read_bytes()
-                def cell(row, column):
-                    i = 2 * (80 * row + column)
-                    return frame[i:i+2]
-                assert cell(5, 10) == b'X\x0e' and cell(5, 11) == b'Y\x07'
-                assert cell(1, 0) == b'Z\x0e' and cell(23, 79) == b'Q\x07'
-                assert frame[3840:3840+len(title)*2:2] == title
-                send('key Return')
-                wait('VT52 READY', prompt=True)
-            if hd_stage:
-                if hd_stage == 'seed':
-                    command('pip c:v20read.txt=a:sample.txt')
-                    wait('pip c:v20read.txt=a:sample.txt', prompt=True)
-                    command('type c:v20read.txt')
-                elif hd_stage == 'copy':
-                    command('type c:v20read.txt')
-                    wait('DR VOLUME INTERCHANGE OK', prompt=True)
-                    command('pip c:v20out.txt=c:v20read.txt')
-                    wait('pip c:v20out.txt=c:v20read.txt', prompt=True)
-                    command('type c:v20out.txt')
-                else:
-                    command('type c:v20out.txt')
+            wait('VT52 DONE', prompt=True)
+        if hd_stage:
+            if hd_stage == 'seed':
+                command('pip c:v20read.txt=a:sample.txt')
+                wait('pip c:v20read.txt=a:sample.txt', prompt=True)
+                command('type c:v20read.txt')
+            elif hd_stage == 'copy':
+                command('type c:v20read.txt')
                 wait('DR VOLUME INTERCHANGE OK', prompt=True)
-            if format_floppy:
-                command('dform c:')
-                wait('Usage: DFORM', prompt=True)
-                command('dform b:')
-                wait('Erase 320K floppy B: (Y/N)?')
-                send('key n')
-                wait('Cancelled.', prompt=True)
-                command('dform b:')
-                # Wait for the new prompt, beyond the previous cancellation.
-                wait('Erase 320K floppy B: (Y/N)?', at_cursor=True)
-                send('key y')
-                wait('Format complete. Verified.', prompt=True, timeout=180)
-        finally:
-            if proc.poll() is None:
-                send('q')
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                command('pip c:v20out.txt=c:v20read.txt')
+                wait('pip c:v20out.txt=c:v20read.txt', prompt=True)
+                command('type c:v20out.txt')
+            else:
+                command('type c:v20out.txt')
+            wait('DR VOLUME INTERCHANGE OK', prompt=True)
+        if format_floppy:
+            command('dform c:')
+            wait('Usage: DFORM', prompt=True)
+            command('dform b:')
+            wait('Erase 320K floppy B: (Y/N)?')
+            send('key n')
+            wait('Cancelled.', prompt=True)
+            command('dform b:')
+            # Wait for the new prompt, beyond the previous cancellation.
+            wait('Erase 320K floppy B: (Y/N)?', at_cursor=True)
+            send('key y')
+            wait('Format complete. Verified.', prompt=True, timeout=180)
     if direct80:
         run(sys.executable, ref / 'tools/cpm86twist.py', 'untwist', 'boot.img', 'result.img')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:COPY.COM', 'copy.com')
@@ -181,10 +207,51 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
 
 
 
+def check_media(ref, folder, size):
+    """Boot the shipped pair using the distributed machine configuration.
+
+    Copy both images before writing. Copy ED from B to A in the guest and
+    read it back independently with the source project's cpmtools geometry.
+    """
+    root = KERNEL.parent
+    for name in (f'cpm80-{size}.img', f'cpm80-{size}-dev.img'):
+        shutil.copyfile(root / name, folder / name)
+    shutil.copyfile(root / 'diskdefs', folder / 'diskdefs')
+    (folder / 'rom').symlink_to(ref / 'rom')
+    cfg = (root / 'cpm80.cfg').read_text()
+    cfg += f'\ndisk {{ drive=0 type="auto" file="cpm80-{size}.img" }}\n'
+    cfg += f'disk {{ drive=1 type="auto" file="cpm80-{size}-dev.img" }}\n'
+    (folder / 'test.cfg').write_text(cfg)
+    with guest(folder) as console:
+        console.wait('CP/M-80 2.2 for NEC V20', prompt=True)
+        console.command('ver80')
+        console.wait('CP/M BDOS 2.2', prompt=True)
+        console.command('dir b:')
+        console.wait('MAC      COM', prompt=True)
+        console.command('b:pip a:medtest.com=b:ed.com')
+        console.wait('b:pip a:medtest.com=b:ed.com', prompt=True, timeout=60)
+    data = folder / f'cpm80-{size}.img'
+    if size == 320:
+        logical = folder / 'logical.img'
+        subprocess.run([sys.executable, root / 'tools/cpm86twist.py', 'untwist', data, logical], check=True)
+        data = logical
+    subprocess.run(['cpmcp', '-T', 'raw', '-f', f'cpm86-{size}', data, '0:MEDTEST.COM', 'medtest.com'],
+                   cwd=folder, check=True)
+    expected = (root / 'commands/ed/ed.com').read_bytes()
+    actual = (folder / 'medtest.com').read_bytes()
+    assert actual.startswith(expected) and len(actual)-len(expected) < 128, f'{size}K B: to A: copy'
+
+
 def main():
     ref = Path(sys.argv[1]).resolve()
     both = ('CPM80.SYS', 'CPM86.SYS')
     cpm80 = 'CP/M-80 2.2 for NEC V20'
+    if sys.argv[2:] == ['--media']:
+        for size in (320, 720, 1440):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_media(ref, Path(tmp), size)
+            print(f'PASS {size}K OS boot, VER80, dev directory and cross-drive copy', flush=True)
+        return
     if len(sys.argv) == 4 and sys.argv[2] == '--hard':
         original = Path(sys.argv[3]).read_bytes()
         mbr = original[:512]
