@@ -111,8 +111,8 @@ The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179c
 | Proposed port file or responsibility | Donor or constraint |
 | --- | --- |
 | `kernel/boot.a86` | The donor's 320 KiB image target uses `commands/dskmaint/bootsect.a86`. |
-| `kernel/loader.a86` | `commands/dskmaint/loader.a86` searches the directory for CPM.SYS or CCPM.SYS and enters a CP/M-86 system image. The V20 image needs its own load and entry contract. |
-| `kernel/pcbios.a86` | `pcbios.a86` supplies native console, disk I/O, 128-to-512-byte deblocking and physical track mapping. |
+| `kernel/loader.a86` | `commands/dskmaint/loader.a86` searches the directory for CPM.SYS or CCPM.SYS and enters a CP/M-86 system image. Both standalone kernels use the same entry contract. |
+| `kernel/pcbioexp.a86` | Byte-identical CP/M-86 EXP BIOS reference for the PC console, disks and the V20 bridge. The native CP/M-80 BIOS ports the required routines into separately assembled modules. |
 | `kernel/v20.a86` and `kernel/cbios.asm` | `pc816.lib` shows BRKEM entry, CALLN register transfer and RETEM. Its existing bridge also forwards BDOS to x86. With BDOS running in 8080 mode, the BIOS services are the intended native boundary. |
 | Disk tables and image ordering | `diskdefs` (`cpm86-320`), `tools/mk320.py` and `tools/cpm86twist.py` describe and implement the existing image layout. |
 

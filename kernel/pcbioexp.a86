@@ -1,16 +1,15 @@
 ;-----------------------------------------------------------------------------
-; PCBIOS.A86 - CP/M-86 IBM PC/XT hardware interface
+; PCBIOEXP.A86 - CP/M-86 IBM PC/XT hardware interface
 ;
 ; Purpose: provide character and disk I/O, ROM BIOS calls, interrupt handlers,
 ; startup, memory/drive discovery and saved BIOS configuration handling.
 ; Image: BIOS jump vector at 2500h; resident data follows data_offset;
 ; INIT overlays DSKBUF at 3BE2h and is reclaimed after cold start.
-; Build: make cpm.sys
+; Build: make cpmexp.sys
 ; Verify: make check (per-module bytes, complete image and pinned reference).
-; Reference: pcbioorg.a86 is frozen. Preserve the existing hardware ABI,
-; fixed buffers, intentional overlays and uninitialized storage directives.
-; The original PENRDB light-pen code uses DI rather than SI; its behavior
-; is retained. This cleanup does not introduce a functional correction.
+; Baseline: this experimental variant intentionally differs from the standard
+; kernel. Preserve its pre-cleanup bytes, pinned in tools/kernel-baseline.json.
+; The standard *org.a86 sources remain frozen and are not EXP references.
 ;-----------------------------------------------------------------------------
 
 ; ASCII control character codes
@@ -182,7 +181,8 @@ CCP:					; label only; no code emitted here
 	jmp	GETIOB			; Return I/O map byte (iobyte)
 	jmp	SETIOB			; Set I/O map byte (iobyte)
 
-	rs	15			; 5 reserved jmp slots (future expansion)
+	jmp	FD_DRESET		; EXP private disk-reset notification (253Fh)
+	rs	12			; 4 reserved jmp slots; config pointers stay fixed
 
 	; Configuration data pointers (read by CP/M at startup)
 	dw	offset PFKTABLE		; -> programmable function key table
@@ -201,7 +201,7 @@ CCP:					; label only; no code emitted here
 WBOOT:
 	mov	byte ptr DSK_DIRTY,0	; clear write-pending flag
 	mov	byte ptr DSK_LAST,0FFh	; invalidate track cache
-	jmp	CCP+6			; enter CCP warm-boot entry point
+	jmp	EXIT816			; enter CCP warm-boot entry point
 
 ;----------------------------------------
 ; CP/M-86 character I/O interface
@@ -384,10 +384,10 @@ KEYIN2:
 	ret
 
 KEYIN3:
-	sub	ah,ah			; int 16h: read key
-	int	16h			; PC ROM BIOS Keyboard Service
-	and	al,7Fh			; strip high bit
-	jnz	KEYIN2			; printable ASCII: return it
+	call	LE_KEY_GATE		; EXP editor-only navigation mapping
+	or	al,al			; gateway already strips ASCII parity
+	jnz	KEYIN2			; mapped navigation or ASCII
+	nop				; preserve subsequent addresses
 
 ; Scan code only (AL=0, AH=scan code) — check PFK table
 
@@ -2610,7 +2610,7 @@ PRNBOS:
 	cbw
 	xchg	ax,cx			; into CX
 	mov	dx,1800h		; Cursor position [Row:24,Col:00]
-	mov	bx,000Ah		; Display page 0, attribute 0Ah (bright green)
+	mov	bx,000Eh		; Display page 0, attribute 0Eh (bright yellow)
 
 PRNBOS1:
 	call	DSPCENT			; Fetch character; display-only century pivot
@@ -2915,12 +2915,12 @@ BREAKMES	db	39h		; length of following text
 	db	'Return to CP/M (Y/N)?'
 
 ZEROMES		db	49h		; length of following text
-	db	' *** Divide by Zero Error from '
+	db	'                  E/DIVZERO AT '
 ZEROMESADR	db	'0000:0000'
 	db	' ***    Type any key to continue.'
 
 INTERMES	db	4Dh		; length of following text
-	db	' *** Unexpected Interrupt #'
+	db	'              E/INTERRUPT #'
 INTERMESNUM	db	'00'
 	db	' from '
 INTERMESADR	db	'0000:0000'
@@ -2978,7 +2978,7 @@ CUSER		db	99
 TICK_GUARD2	db	0DBh		; Sentinel / padding
 
 TIMEMSG		db	42h
-	db	' V1.1-03 U'
+	db	' V1.1-04 U'
 BUSER		rw	1
 	db	'     '
 BHOUR		db	' 0'
@@ -3012,73 +3012,73 @@ FEBLENGTH	dw	'29','32','31','32','31'
 ; Error messages
 
 ERRDISKLEN	rb	1
-ERRDISK		db	'Disk Error  Drive '
+ERRDISK		db	'     E/DISK DRIVE '
 EDRIVE		rb	1
-	db	':  Track '
+	db	':  TRACK '
 ETRACK		rb	4
 	db	0
 
 TEN		dw	10
 
-DEFF		db	0Fh,'Sense Op Failed'
-DEBB		db	0Fh,'Undefined Error'
-DE80		db	11h,'Failed to Respond'
-DE40		db	0Bh,'Seek Failed'
-DE20		db	11h,'Controller Failed'
-DE11		db	0Eh,'Data Corrected'
-DE10		db	0Ah,'Data Error'
-DE0B		db	10h,'Track Flag Error'
-DE09		db	11h,'DMA Address Error'
-DE08		db	10h,'DMA Chip Failure'
-DE07		db	10h,'Drive Parameters'
-DE05		db	0Ch,'Reset Failed'
-DE04		db	10h,'Sector Not Found'
-DE03		db	0Fh,'Write-Protected'
-DE02		db	11h,'Addr Mark Missing'
-DE01		db	0Fh,'Illegal Command'
-DE00		db	0Dh,'Unknown Error'
+DEFF		db	0Fh,'SENSE FAILED   '
+DEBB		db	0Fh,'UNDEFINED      '
+DE80		db	11h,'NO RESPONSE      '
+DE40		db	0Bh,'SEEK FAILED'
+DE20		db	11h,'CONTROLLER FAILED'
+DE11		db	0Eh,'DATA CORRECTED'
+DE10		db	0Ah,'DATA ERROR'
+DE0B		db	10h,'TRACK FLAG ERROR'
+DE09		db	11h,'DMA ADDRESS ERROR'
+DE08		db	10h,'DMA CHIP FAILURE'
+DE07		db	10h,'DRIVE PARAMETERS'
+DE05		db	0Ch,'RESET FAILED'
+DE04		db	10h,'SECTOR NOT FOUND'
+DE03		db	0Fh,'WRITE PROTECTED'
+DE02		db	11h,'ADDR MARK MISSING'
+DE01		db	0Fh,'ILLEGAL COMMAND'
+DE00		db	0Dh,'UNKNOWN ERROR'
 
 ; Table matching the return code with message
 
 EDSKTBL		db	0FFh
-	dw	offset DEFF		; 'Sense Op Failed'
+	dw	offset DEFF		; 'SENSE FAILED   '
 	db	0BBh
-	dw	offset DEBB		; 'Undefined Error'
+	dw	offset DEBB		; 'UNDEFINED      '
 	db	080h
-	dw	offset DE80		; 'Failed to Respond'
+	dw	offset DE80		; 'NO RESPONSE      '
 	db	040h
-	dw	offset DE40		; 'Seek Failed'
+	dw	offset DE40		; 'SEEK FAILED'
 	db	020h
-	dw	offset DE20		; 'Controller Failed'
+	dw	offset DE20		; 'CONTROLLER FAILED'
 	db	011h
-	dw	offset DE11		; 'Data Corrected'
+	dw	offset DE11		; 'DATA CORRECTED'
 	db	010h
-	dw	offset DE10		; 'Data Error'
+	dw	offset DE10		; 'DATA ERROR'
 	db	0Bh
-	dw	offset DE0B		; 'Track Flag Error'
+	dw	offset DE0B		; 'TRACK FLAG ERROR'
 	db	09h
-	dw	offset DE09		; 'DMA Address Error'
+	dw	offset DE09		; 'DMA ADDRESS ERROR'
 	db	08h
-	dw	offset DE08		; 'DMA Chip Failure'
+	dw	offset DE08		; 'DMA CHIP FAILURE'
 	db	07h
-	dw	offset DE07		; 'Drive Parameters'
+	dw	offset DE07		; 'DRIVE PARAMETERS'
 	db	05h
-	dw	offset DE05		; 'Reset Failed'
+	dw	offset DE05		; 'RESET FAILED'
 	db	04h
-	dw	offset DE04		; 'Sector Not Found'
+	dw	offset DE04		; 'SECTOR NOT FOUND'
 	db	03h
-	dw	offset DE03		; 'Write-Protected'
+	dw	offset DE03		; 'WRITE PROTECTED'
 	db	02h
-	dw	offset DE02		; 'Addr Mark Missing'
+	dw	offset DE02		; 'ADDR MARK MISSING'
 	db	01h
-	dw	offset DE01		; 'Illegal Command'
+	dw	offset DE01		; 'ILLEGAL COMMAND'
 EDSK_CNT	equ	(offset $ - offset EDSKTBL)/3
-	dw	offset DE00		; 'Unknown Error'
+	dw	offset DE00		; 'UNKNOWN ERROR'
 
-PERR		db	11h,'    Printer Error'
-PERRTO		db	08h,'Time Out'
-PERROP		db	0Ch,'Out of Paper'
-PERRPO		db	09h,'Power Off'
+PERR		db	11h,'E/PRINTER        '
+PERRTO		db	08h,'TIMEOUT '
+PERROP		db	0Ch,'OUT OF PAPER'
+PERRPO		db	09h,'POWER OFF'
 PERRSP		db	01h,' '
 
 ERRQUEST	db	16h,'Retry, Ignore, Accept?'
@@ -3343,13 +3343,13 @@ INIT:
 	mov	ax,cs
 	mov	ss,ax
 	mov	sp,offset LCLSTK
-	call	SETISR			; Setup interrupt vectors
+	call	INIT816			; Setup interrupt vectors
 	mov	ax,cs
 	mov	ds,ax
 	mov	es,ax
 	mov	byte ptr IPLDSK,dl	; Initial program load disk
 
-	mov	si,offset SIGNON	; 'cpm-86 for the PC..'
+	call	SIGN816	; 'cpm-86 for the PC..'
 	call	DISP_STR		; Display string
 
 	int	11h			; PC ROM BIOS - Get Equipment List
@@ -4089,15 +4089,15 @@ SIGNFID		db	'         FIDDS (Kb) : ',0
 DEFTOD		db	'08/01/83,00:00:00'
 
 ERRCHKSUM	db	cr,lf
-	db	'Hard Disk Label Checksum Error'
+	db	'E/HDLABEL CHECKSUM            '
 	db	cr,lf,lf,0
 
 ERRHP2BIG	db	cr,lf
-	db	'Hard Disk Partition is Too Big for CP/M-86'
+	db	'E/HDPART TOO BIG                          '
 	db	cr,lf,lf,0
 
 ERRFD2BIG	db	cr,lf
-	db	'FIDDS memory request is too large'
+	db	'E/FIDDS NOMEM                    '
 	db	cr,lf,0
 
 HDDCHK		db	0		; Hard disk drive (to check)
@@ -4343,20 +4343,25 @@ DSPCMP:
 	ret
 DSPEND:
 
+	include ccpexp.equ
+	include pc816.lib
+	include bdosbind.equ
+	include lineedit.lib
 	cseg
 	org	4C86h
 FD_NATIVE db	'FDN1'		; native floppy capability, checked by 144FEAT
 	cseg
-	org	4C90h
+	org	END_EDIT
 	include pcfloppy.lib
 FD_TABLES	equ	offset $	; New-format DPBs follow the floppy code.
 FD160		equ	offset DPBK1
 FD320		equ	offset DPBK2
 	dseg
 	include pcdisks.lib
-FD_FLUSH_BASE	equ	offset $
+FD_EXT		equ	offset $
 	cseg
-	org	FD_FLUSH_BASE
+	org	FD_EXT
+	include pc816x.lib
 ; Relogin may follow a floppy replacement. Called only with dirty data.
 ; Discard data for this floppy; flush another drive through the usual path.
 ; DS is the BIOS segment. Return CF clear for discard, WRSEC status otherwise.
@@ -4368,6 +4373,24 @@ FD_FLUSH:
 	jmp	WRSEC
 FD_FLUSH_RET:
 	ret			; Equality above also cleared CF.
+
+; EXP BDOS 13 calls this before relogin, including the Ctrl-C path.
+; Discard floppy data even when the reset selects a different drive.
+; DS is the BIOS segment. Preserve registers; flags are undefined.
+; Hard disks, memory disks and an invalid cache retain their state.
+FD_DRESET:
+	push	bx
+	xor	bx,bx
+	mov	bl,byte ptr DSK_LAST
+	cmp	bl,4			; DRVTYPE has four physical-drive entries
+	jae	FD_DRESET_RET
+	test	byte ptr DRVTYPE[bx],80h
+	jnz	FD_DRESET_RET
+	mov	byte ptr DSK_DIRTY,0
+	mov	byte ptr DSK_LAST,0FFh
+FD_DRESET_RET:
+	pop	bx
+	ret
 
 FD_END	equ	offset $
 	end

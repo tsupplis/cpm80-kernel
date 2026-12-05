@@ -2,6 +2,29 @@
 ; Disk reader derived from the Digital Research second-stage loader.
 ; Copyright (C) 1983, Digital Research
 
+; Installation and entry. Install CPMBOOT.SYS under the name CPM.SYS for
+; a menu. The boot track is identical to CP/M-86. Its loader jumps to
+; menustart at CS:2500h, near the end of this file, in native x86 mode.
+; Installing either standalone OS as CPM.SYS instead bypasses this code.
+;
+; Lifetime and memory map. menustart copies [0100h,resident_end) into the
+; top 16 KiB of conventional memory, then transfers to start at 0100h in
+; that segment. SS:0100h is the downward-growing stack, 0800h is the
+; directory, and 2800h is the allocation-block buffer. Resident code and
+; state must end before 0800h. The target may overwrite the original
+; low-memory copy of this selector as soon as its first block is loaded.
+;
+; Disk and file contract. The reader uses ROM drive 0, the retained boot
+; sector's geometry marker, and CP/M user zero. It reads a CMD-format
+; system file and leaves its disk bytes intact. Names set bits in present
+; (1=CPM80, 2=CPM86). A sole file boots immediately, both prompt for
+; 1 or 2, and neither prints a diagnostic and waits for reset.
+;
+; Handoff. go restores INT 1Eh, sets DS/ES from the CMD descriptors and
+; DL=0, then jumps to entryseg:2500h in x86 mode. The CP/M-80 kernel
+; owns the later V20 transition. SS:SP still belongs to the selector and
+; the target establishes its own stack. This path reads floppy media only.
+
 dirbuf	equ	0800h
 trkbuf	equ	2800h
 
@@ -99,7 +122,7 @@ first:	call	bumpext
 	call	gethdr
 	mov	si,80h
 	call	copyblk
-	sub	loadseg,8
+	sub	loadseg,8		; first copy omitted the 128-byte CMD header
 	mov	bx,10h
 	add	bx,blkwidth
 	mov	cx,slots
@@ -176,6 +199,8 @@ dirloop:
 
 dirret:	ret
 
+; The exclusive end paragraph may equal CS but must never overlap our
+; relocated segment. Check each copy even after accepting the CMD header.
 ; Copy the block in the allocation buffer, less the first si bytes, to loadseg:0
 ; and step loadseg on by one block.
 copyblk:
@@ -248,7 +273,8 @@ geomset:
 	ret
 
 ; Own the INT 1Eh table while loading. Keep the BIOS timing values, but
-; supply this medium's sector count and read gap; restore the vector on entry.
+; supply this medium's sector count and read gap. go restores the saved
+; vector immediately before entering the selected image.
 setdpt:
 	mov	si,es:word ptr .78h
 	mov	oldtable,si
@@ -443,7 +469,7 @@ datseg	dw	0			; segment for ds and es at the start
 nameptr	dw	0			; name being looked for
 msgptr	dw	0			; its 'Loading' message
 cmplen	dw	0ch			; bytes of the name to compare
-gaplimit db	2			; CP/M=2, CCP/M=3 after a found extent
+gaplimit db	2			; extent-search allowance inherited from CP/M loader
 gaps	db	2			; missing extents in a row that end it
 dirent	dw	0			; directory entry found
 loadseg	dw	0			; where the next block goes

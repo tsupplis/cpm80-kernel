@@ -6,6 +6,7 @@ a disposable floppy. Both kernels are installed byte for byte.
 """
 
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from pathlib import Path
 KERNEL = Path(__file__).resolve().parents[1] / 'kernel'
 
 
-def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
+def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_stage=None, hd_geometry=None):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.DEVNULL)
 
@@ -34,6 +35,17 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
         probe = (code + b'WARM BOOT TEST$').ljust(256, b'.')
         (folder / 'probe.com').write_bytes(probe)
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'probe.com', '0:PROBE.COM')
+        # Output a byte stream directly via CBIOS CONOUT (WBOOT+9).
+        # Wait in BDOS console input so the monitor can inspect attributes.
+        shutil.copyfile(KERNEL.parent / 'tests/vt52.asm', folder / 'video.asm')
+        run('tnylpo', '-n', KERNEL.parent / 'dev/mac.com', 'video')
+        run('pcdev_hexcom', 'video')
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'video.com', '0:VIDEO.COM')
+    if hd_stage:
+        pip = KERNEL.parent / 'commands/pip/pip.com' if direct80 else ref / 'commands/pip/pip.cmd'
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', pip, '0:' + pip.name.upper())
+        (folder / 'sample.txt').write_bytes(b'DR VOLUME INTERCHANGE OK\r\n\x1a')
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'sample.txt', '0:SAMPLE.TXT')
     if format_floppy:
         run('psi', '-n', '320', '-F', '165', '-o', 'target.psi')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
@@ -45,6 +57,10 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
     cfg = cfg.replace('driver = "sdl"', 'driver = "null"').replace('sdl:lowpass=5000', 'null')
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
+    if hd_stage:
+        cyl, heads, sectors = hd_geometry
+        cfg = re.sub(r'floppy_disk_drives\s*=\s*\d+', 'floppy_disk_drives = 2', cfg)
+        cfg += f'\ndisk {{ drive=128 type="image" file="hard.img" c={cyl} h={heads} s={sectors} }}\n'
     (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
     with (folder / 'pce.log').open('wb') as log:
         proc = subprocess.Popen(['pce-ibmpc', '-c', 'test.cfg', '-t', 'null', '-g', 'vga'],
@@ -68,14 +84,16 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
                     break
                 data = frame.read_bytes()
                 screen = '\n'.join(data[i:i+160:2].decode('cp437') for i in range(0, 4000, 160))
-                found = screen.rstrip().endswith(marker) if at_cursor else marker in screen
-                if found and (not prompt or screen.rstrip().endswith('A>')):
+                rows = screen.splitlines()
+                text = '\n'.join(rows[:24])
+                found = text.rstrip().endswith(marker) if at_cursor else marker in screen
+                if found and (not prompt or text.rstrip().endswith('A>')):
                     return screen
             raise AssertionError(f'Waiting for {marker!r}\n{screen}')
 
         def command(line):
             for char in line:
-                keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift'}.get(char, char)
+                keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal'}.get(char, char)
                 send(f'key {keyname}\nc 10000')
             send('key Return')
 
@@ -88,6 +106,10 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
                 assert 'Select 1 or 2' not in screen, screen
             if expected == 'CP/M-80 2.2 for NEC V20':
                 wait('A>')
+                frame = (folder / 'screen.bin').read_bytes()
+                title = expected.encode('ascii')
+                assert frame[3840:3840+len(title)*2:2] == title, 'status text'
+                assert frame[3841:3841+len(title)*2:2] == bytes([14])*len(title), 'status colour'
                 command('dir')
                 wait('CPM      SYS', prompt=True)
             if direct80:
@@ -97,6 +119,31 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False):
                 wait('save 1 copy.com', prompt=True)
                 command('dir copy.com')
                 wait('COPY     COM')
+                command('video')
+                wait('VT52 READY')
+                frame = (folder / 'screen.bin').read_bytes()
+                def cell(row, column):
+                    i = 2 * (80 * row + column)
+                    return frame[i:i+2]
+                assert cell(5, 10) == b'X\x0e' and cell(5, 11) == b'Y\x07'
+                assert cell(1, 0) == b'Z\x0e' and cell(23, 79) == b'Q\x07'
+                assert frame[3840:3840+len(title)*2:2] == title
+                send('key Return')
+                wait('VT52 READY', prompt=True)
+            if hd_stage:
+                if hd_stage == 'seed':
+                    command('pip c:v20read.txt=a:sample.txt')
+                    wait('pip c:v20read.txt=a:sample.txt', prompt=True)
+                    command('type c:v20read.txt')
+                elif hd_stage == 'copy':
+                    command('type c:v20read.txt')
+                    wait('DR VOLUME INTERCHANGE OK', prompt=True)
+                    command('pip c:v20out.txt=c:v20read.txt')
+                    wait('pip c:v20out.txt=c:v20read.txt', prompt=True)
+                    command('type c:v20out.txt')
+                else:
+                    command('type c:v20out.txt')
+                wait('DR VOLUME INTERCHANGE OK', prompt=True)
             if format_floppy:
                 command('dform c:')
                 wait('Usage: DFORM', prompt=True)
@@ -138,6 +185,29 @@ def main():
     ref = Path(sys.argv[1]).resolve()
     both = ('CPM80.SYS', 'CPM86.SYS')
     cpm80 = 'CP/M-80 2.2 for NEC V20'
+    if len(sys.argv) == 4 and sys.argv[2] == '--hard':
+        original = Path(sys.argv[3]).read_bytes()
+        mbr = original[:512]
+        entry = next(mbr[i:i+16] for i in range(446, 510, 16) if mbr[i+4] == 0xdb)
+        heads, sectors = entry[5]+1, entry[6]&63
+        cylinder = (entry[2]&192)*4 + entry[3]
+        offset = (cylinder*heads*sectors+3)*512
+        label = original[offset:offset+512]
+        assert (heads, sectors) == tuple(label[37:39]), 'fixture requires cylinder-aligned end'
+        geometry = (len(original)//(heads*sectors*512), heads, sectors)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / 'hard.img').write_bytes(original)
+            for phase in ('seed', 'copy', 'readback'):
+                direct = KERNEL / 'cpm80.sys' if phase == 'copy' else ref / 'cpm.sys'
+                run_case(ref, d, direct, (), None, cpm80 if phase == 'copy' else 'A>',
+                         hd_stage=phase, hd_geometry=geometry)
+                print(f'PASS hard disk {phase}', flush=True)
+            result = (d / 'hard.img').read_bytes()
+            data_start = (cylinder+1)*heads*sectors*512
+            end = 512*(int.from_bytes(entry[8:12], 'little')+int.from_bytes(entry[12:16], 'little'))
+            assert result[:data_start] == original[:data_start] and result[end:] == original[end:]
+        return
     if sys.argv[2:] == ['--dform']:
         with tempfile.TemporaryDirectory() as folder:
             run_case(ref, Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=True)

@@ -1,5 +1,7 @@
 .PHONY: all check clean kernel commands
 all: kernel commands
+# DFORM embeds the two boot stages produced by the kernel build.
+commands: kernel
 kernel commands:
 	$(MAKE) -C $@ all
 check: all

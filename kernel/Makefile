@@ -31,10 +31,17 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com
 	test -s v20bios.com && test $$(wc -c < v20bios.com) -le 1536
 	cat $^ > $@
 
-cpm80.sys: cpm80.h86 core80.bin
+# Join the separately assembled absolute native modules for GENCMD.
+# Each H86 has its own end record and CP/M EOF padding.
+cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86
+	awk '/^:00....01/{nextfile} /^:/{print} END{print ":00000001FF"}' $^ > $@
+
+cpm80.h86 pcvideo.h86 pchdisk.h86: pcio.lib
+
+cpm80.sys: cpm80k.h86 core80.bin
 	$(GENCMD) $< 8080 'CODE[A51,M0000]'
-	dd if=core80.bin of=cpm80.cmd bs=128 seek=1 conv=notrunc 2>/dev/null
-	mv cpm80.cmd $@
+	dd if=core80.bin of=cpm80k.cmd bs=128 seek=1 conv=notrunc 2>/dev/null
+	mv cpm80k.cmd $@
 
 cpmboot.sys: cpmboot.h86
 	$(GENCMD) $< 8080 'CODE[A51,M0000]'
@@ -80,5 +87,5 @@ check: all bdosorg.bin
 
 clean:
 	$(RM) ccp80.asm bdos80.asm ccp80.com bdos80.com v20bios.com
-	$(RM) cpm80.sys cpmboot.sys cpm80.cmd cpmboot.cmd *.bin
+	$(RM) cpm80.sys cpmboot.sys cpm80k.cmd cpmboot.cmd *.bin
 	$(RM) ccpimg.com bdos.com bdosorg.com *.hex *.prn *.sym *.h86 *.lst *.ref movcpm1.com

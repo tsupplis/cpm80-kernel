@@ -1,10 +1,30 @@
-; Standalone CP/M 2.2 for the PC/V20. The unchanged CP/M-86 loader
-; enters in native mode at CS:2500h. The CMD group also holds a pristine
-; kernel from offset 0, used for cold start and CCP restoration.
+; CPM80.SYS -- native PC entry and NEC V20 BIOS dispatcher for CP/M 2.2.
+;
+; Boot contract (the CP/M-86 loader). CS addresses the absolute CMD group;
+; execution begins at CS:2500h. No CP/M services exist yet. The code below
+; establishes its own SS:SP, checks the CPU and uses INT 12h to reserve the
+; highest 64 KiB of conventional RAM for the 8080 address space (bank).
+;
+; Resident memory. CS:0000 contains the installed CCP, BDOS and CBIOS in
+; map80.lib order. Cold start copies them into bank:ccpbase. Programs can
+; overwrite the CCP when using the TPA, so warm boot copies back just its
+; 0800h bytes. The native stack grows down from CS:2500h. The execution
+; bank and native resident area must never overlap.
+;
+; Mode ownership. INT vector 80h points to bank:biobase. BRKEM 80h enters
+; the 8080 cold-boot jump there. Vector 82h points back to trap in this
+; code segment. The 8080 BIOS uses CALLN 82h for native services; IRET
+; returns to the 8080 caller. The resident kernel owns both IVT entries
+; until reset. BP represents the 8080 SP and must survive every trap.
+;
+; The 8080 vector table and CP/M-visible disk structures are in v20bios.asm.
+; Only the native BIOS uses ROM interrupts and physical sector addresses.
 	cseg
 	include map80.lib
+	include pcio.lib
 	org	2500h
-entry:	cli
+entry:	mov	cs:bootdisk,dl
+	cli
 	mov	ax,cs
 	mov	ss,ax
 	mov	sp,2500h
@@ -22,7 +42,11 @@ start:	int	12h
 	jae	memory
 	mov	si,offset nomem
 	jmp	stop
-memory:	sub	ax,64
+memory:	push	ax
+	call	drivecount
+	mov	nfloppy,al
+	pop	ax
+	sub	ax,64
 	mov	cl,6
 	shl	ax,cl
 	mov	bank,ax
@@ -44,8 +68,7 @@ memory:	sub	ax,64
 	mov	es:word ptr .208h,offset trap
 	mov	es:word ptr .20ah,cs
 	sti
-	mov	si,offset banner
-	call	puts
+	call	vidinit
 	mov	ds,bank
 	db	0fh,0ffh,80h	; NEC BRKEM 80h
 halt:	sti
@@ -65,6 +88,12 @@ printed: ret
 
 ; CALLN maps 8080 A to AL and BC to CX. Preserve the guest registers
 ; and segments across ROM calls, including BP (the 8080 stack pointer).
+; Function numbers follow the CP/M BIOS jump table where applicable:
+; 1 restore CCP, 2/3/4 console status/input/output, 10/11/12 set track,
+; sector and guest DMA offset, 13/14 read/write one 128-byte record.
+; DFORM operations 40h/42h/43h/45h are specified at floppy below.
+; DS is the guest segment on entry. The handler sets DS=CS for its own
+; state. AL carries the result; preserve guest BC/CX, DE/DX and HL/BX.
 trap:	sti
 	push	ds
 	push	es
@@ -77,6 +106,16 @@ trap:	sti
 	push	cs
 	pop	ds
 	cld
+	cmp	al,0
+	jne	warmcall
+	mov	al,bootdisk
+	test	al,80h
+	jz	bootnum
+	sub	al,80h
+	add	al,nfloppy
+bootnum:
+	jmp	done
+warmcall:
 	cmp	al,1
 	jnz	status
 	mov	es,bank
@@ -87,26 +126,22 @@ trap:	sti
 	jmp	done
 status:	cmp	al,2
 	jnz	conin
-	mov	ah,1
-	int	16h
-	mov	al,0
-	jz	done
-	dec	al
+	call	vidstat
 	jmps	done
 conin:	cmp	al,3
 	jnz	conout
-	xor	ah,ah
-	int	16h
-	and	al,7fh
+	call	vidkey
 	jmps	done
 conout:	cmp	al,4
 	jnz	settrk
-	mov	al,cl
-	mov	ah,0eh
-	mov	bx,7
-	int	10h
+	call	vidput
 	jmps	done
-settrk:	cmp	al,10
+settrk:	cmp	al,9
+	jne	trackcall
+	call	selectdisk
+	jmp	done
+trackcall:
+	cmp	al,10
 	jnz	setsec
 	mov	track,cx
 	jmps	done
@@ -137,11 +172,18 @@ done:	pop	di
 
 ; Synchronous 128-byte transfers. Read-modify-write the physical sector
 ; so the other three records survive. No dirty sectors across warm boot.
+; track and record are zero based. dma is a 16-bit guest offset, never
+; a ROM DMA address. The ROM reads into a resident 512-byte bounce buffer;
+; bits 0..1 of record select the quarter copied to/from bank:dma.
+; CP/M gets A=0 on success or A=1 on error, including invalid geometry.
 diskio:	mov	request,al
+	test	drv,80h
+	jnz	validhd
 	cmp	track,80
 	jae	ioerr
 	cmp	record,32
 	jae	ioerr
+validhd:
 	mov	ah,2
 	call	sectorio
 	jc	ioerr
@@ -175,10 +217,19 @@ ioerr:	mov	al,1
 	ret
 
 ; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
+; Input AH=02h/03h. Derive ROM CHS afresh on each attempt. Carry is
+; returned set if all five attempts fail. Writes always cover one sector.
 sectorio:
 	mov	action,ah
 	mov	retries,5
 retry:	mov	ax,track
+	test	drv,80h
+	jz	fdtrack
+	mov	cx,record
+	call	hdchs
+	jc	ioend
+	jmps	readchs
+fdtrack:
 	xor	dx,dx		; BIOS floppy A
 	cmp	ax,40
 	jb	headset
@@ -192,6 +243,8 @@ headset:
 	shr	ax,1
 	mov	cl,al
 	inc	cl
+	mov	dl,drv
+readchs:
 	mov	bx,offset buffer
 	push	cs
 	pop	es
@@ -200,12 +253,45 @@ headset:
 	int	13h
 	jnc	ioend
 	xor	ax,ax
-	xor	dx,dx
+	mov	dl,drv
 	int	13h
 	dec	retries
 	jnz	retry
 	stc
 ioend:	ret
+
+; SELDSK returns a drive class in A (1=floppy, 2/3=first/second HD).
+; The 8080 caller supplies two adjacent 15-byte DPB destinations at DE.
+; Like CP/M-86, fixed-drive letters follow the installed floppy count.
+selectdisk:
+	mov	al,cl
+	cmp	al,nfloppy
+	jae	fixed
+	mov	drv,al
+	mov	al,1
+	ret
+fixed:	sub	al,nfloppy
+	cmp	al,2
+	jae	absent
+	mov	di,dx
+	or	al,al
+	jz	firsthd
+	add	di,15
+firsthd:
+	or	al,80h
+	mov	dl,al
+	push	dx
+	mov	es,bank
+	call	hdmount
+	pop	dx
+	or	al,al
+	jz	absent
+	mov	drv,dl
+	mov	al,dl
+	sub	al,7eh
+	ret
+absent:	xor	al,al
+	ret
 
 ; PC floppy extension used by DFORM. 40h returns the installed drive count.
 ; 42h reads one sector, 43h writes one boot-track sector, 45h formats a head.
@@ -214,6 +300,7 @@ ioend:	ret
 floppy:
 	cmp	al,40h
 	jnz	fdcheck
+drivecount:
 	int	11h
 	test	al,1
 	jz	fdnone
@@ -224,7 +311,12 @@ floppy:
 	ret
 fdnone:	xor	al,al
 	ret
+; Restrict operations at the BIOS boundary as well as in DFORM's parser.
+; Only floppy numbers 0 and 1 are legal. DFORM needs raw writes solely
+; to install track zero; all other tracks get their E5 fill from FORMAT.
 fdcheck:
+	cmp	al,45h
+	ja	fdbad
 	cmp	dl,1
 	ja	fdbad
 	cmp	dh,1
@@ -263,6 +355,9 @@ fdcheck:
 	jmps	fdrom
 fdbad:	mov	al,1
 	ret
+; INT 13h/AH=05h consumes eight four-byte C/H/R/N descriptors.
+; R runs 1..8 and N=2 means 512 bytes. The ROM takes its fill byte from
+; the diskette parameter table, independently of the descriptor buffer.
 fdids:	push	cx
 	push	cs
 	pop	es
@@ -282,8 +377,8 @@ fdid:	stosw
 fdrom:
 	; Install DSKMAINT's eight-sector, E5-fill DPT for this ROM call.
 	; Restore the original IVT entry before returning to the transient.
-	push	ax
-	sub	ax,ax
+	mov	si,ax
+	xor	ax,ax
 	mov	es,ax
 	pushf
 	cli
@@ -295,8 +390,7 @@ fdrom:
 	push	cs
 	pop	es
 	mov	bx,offset buffer
-	mov	bp,sp
-	mov	ax,ss:6[bp]
+	mov	ax,si
 	push	ax
 	push	di
 	push	dx
@@ -327,11 +421,13 @@ fdexit:	xor	bx,bx
 	pop	es:word ptr .78h
 	pop	es:word ptr .7ah
 	popf
-	pop	bx
 	ret
 
 fmtdpt	db	0cfh,2,25h,2,8,2ah,0ffh,50h,0e5h,19h,4
 
+bootdisk db	0		; DL passed by the common loader
+nfloppy db	0
+drv	db	0		; ROM drive selected by the last successful SELDSK
 bank	dw	0
 track	dw	0
 record	dw	0
@@ -339,7 +435,6 @@ dma	dw	80h
 request	db	0
 action	db	0
 retries	db	0
-banner	db	0dh,0ah,'CP/M-80 2.2 for NEC V20',0dh,0ah,0
 nocpu	db	0dh,0ah,'CP/M-80 requires a NEC V20/V30.',0dh,0ah,0
 nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
 buffer	rb	512

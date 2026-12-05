@@ -1,0 +1,317 @@
+; PCHDISK -- mount an existing Digital Research type-DBh hard partition.
+; Layout and remap arithmetic come from PCBIOEXP.A86, CHKCPMPAR and
+; CALC_PHYSEC_HDD. No format, partition creation or label write entry.
+;
+; DS=CS for both public entries. Mount takes DL=80h/81h and ES:DI
+; pointing at the selected drive's 15-byte 8080 DPB. Return AL=1 on
+; success or 0 if absent/unsupported. Keep one native label resident;
+; the caller reselects the drive before using it. BDOS owns a separate
+; allocation vector for each disk. Translate takes AX=BDOS track and
+; CX=128-byte record on that track. Return ROM CX/DX CHS or CF on error.
+	cseg
+	include pcio.lib
+	org	hdorg
+	jmp	mount
+	jmp	translate
+
+; Byte offsets in HDMAINT's little-endian 512-byte label.
+startc	equ	33
+ncyl	equ	35
+heads	equ	37
+spt	equ	38
+recsiz	equ	40
+dpb	equ	41
+bshift	equ	43
+blmask	equ	44
+exmask	equ	45
+dsm	equ	46
+drm	equ	48
+dirbits	equ	50
+checks	equ	52
+offtrk	equ	54
+zonesz	equ	64
+nbad	equ	68
+lastz	equ	70
+badtab	equ	72
+
+mount:	mov	candidate,dl
+	push	es
+	push	di
+	cmp	dl,mounted
+	jne	inspect
+	jmp	publish
+inspect:
+	mov	mounted,0
+	; Ask the ROM for actual CHS. Using a different geometry to interpret
+	; the MBR LBA boundaries would invalidate the write bounds below.
+	mov	ah,8
+	int	13h
+	jc	reject1
+	inc	dh
+	mov	nheads,dh
+	and	cl,3fh
+	mov	nspt,cl
+	mov	dl,candidate
+	xor	dh,dh
+	mov	cx,1
+	call	readone
+	jc	reject1
+	cmp	word ptr labelbuf+510,0aa55h
+	jne	reject1
+	mov	bx,offset labelbuf+446
+	mov	cx,4
+mbrloop:
+	cmp	byte ptr 4[bx],0dbh
+	je	partition
+	add	bx,16
+	loop	mbrloop
+reject1:
+	jmp	reject
+partition:
+	mov	ax,8[bx]
+	mov	dx,10[bx]
+	mov	partlo,ax
+	mov	parthi,dx
+	add	ax,12[bx]
+	adc	dx,14[bx]
+	jc	reject1
+	mov	endlo,ax
+	mov	endhi,dx
+	mov	cx,2[bx]
+	mov	al,cl
+	and	al,0c0h
+	rol	al,1
+	rol	al,1
+	mov	ah,al
+	mov	al,ch
+	mov	firstc,ax
+	and	cl,0c0h
+	or	cl,4		; DR label at head zero, sector four
+	mov	dl,candidate
+	xor	dh,dh
+	call	readone
+	jc	reject1
+	xor	ax,ax
+	mov	si,offset labelbuf
+	mov	cx,256
+checksum:
+	add	ax,[si]
+	add	si,2
+	loop	checksum
+	or	ax,ax
+	jnz	reject1
+	mov	ax,firstc
+	cmp	ax,word ptr labelbuf+startc
+	jne	reject1
+	mov	al,nheads
+	cmp	al,byte ptr labelbuf+heads
+	jne	badlabel
+	mov	al,nspt
+	cmp	al,byte ptr labelbuf+spt
+	jne	badlabel
+	cmp	byte ptr labelbuf+recsiz,4
+	jne	badlabel
+	xor	ah,ah
+	shl	ax,1
+	shl	ax,1
+	cmp	ax,word ptr labelbuf+dpb
+	jne	badlabel
+
+	jmps	capacity
+badlabel:
+	jmp	reject
+capacity:
+	; OFF counts absolute physical tracks up to the first data cylinder.
+	; 8080 BDOS uses 16-bit record numbers; bound DSM and block size
+	; before exposing the DPB. Each local ALV has room for 2048 blocks.
+	mov	ax,firstc
+	inc	ax
+	mov	bl,nheads
+	xor	bh,bh
+	mul	bx
+	or	dx,dx
+	jnz	badlabel
+	cmp	ax,word ptr labelbuf+offtrk
+	jne	badlabel
+	mov	ax,word ptr labelbuf+dsm
+	cmp	ax,2047
+	ja	badlabel
+	mov	cl,byte ptr labelbuf+bshift
+	cmp	cl,4
+	jb	badlabel
+	cmp	cl,5
+	ja	badlabel
+	mov	bx,1
+	shl	bx,cl
+	dec	bx
+	cmp	bl,byte ptr labelbuf+blmask
+	jne	badlabel
+	; EXM for 16 narrow allocation entries or eight wide entries.
+	mov	dl,bl
+	shr	dl,1
+	shr	dl,1
+	shr	dl,1
+	cmp	ax,256
+	jb	extmask
+	shr	dl,1
+extmask:
+	cmp	dl,byte ptr labelbuf+exmask
+	jne	reject2
+	inc	bx
+	mul	bx
+	or	dx,dx
+	jnz	reject2
+	dec	bx
+	add	ax,bx
+	jc	reject2
+	mov	maxrec,ax
+	cmp	word ptr labelbuf+drm,2047
+	ja	reject2
+	test	word ptr labelbuf+checks,7fffh
+	jnz	reject2
+	cmp	word ptr labelbuf+zonesz,16
+	jne	reject2
+	cmp	word ptr labelbuf+nbad,220
+	ja	reject2
+	mov	ax,word ptr labelbuf+lastz
+	cmp	ax,word ptr labelbuf+nbad
+	jb	reject2
+	sub	ax,word ptr labelbuf+nbad
+	mov	bx,maxrec
+	mov	cl,4
+	shr	bx,cl
+	cmp	bx,ax
+	ja	reject2
+	and	word ptr labelbuf+checks,7fffh	; native fixed-media flag
+	mov	al,candidate
+	mov	mounted,al
+publish:
+	pop	di
+	pop	es
+	mov	si,offset labelbuf+dpb
+	mov	cx,15
+	cld
+	rep	movsb
+	mov	al,1
+	ret
+reject2:
+reject:	pop	di
+	pop	es
+	xor	al,al
+	ret
+
+; Read MBR/label with a bounded retry. The resident buffer is in the
+; low-memory group and fits within one physical 64 KiB DMA page.
+readone:
+	mov	si,3
+readtry:
+	push	cs
+	pop	es
+	mov	bx,offset labelbuf
+	push	cx
+	push	dx
+	mov	ax,0201h
+	int	13h
+	pop	dx
+	pop	cx
+	jnc	readend
+	dec	si
+	jnz	readtry
+	stc
+readend:ret
+
+; Form a data-relative record, translate its 16-record zone through the
+; bad-zone list, then add the absolute data-track offset from the DPB.
+; Partition bounds are checked on every transfer, including remapped I/O.
+translate:
+	cmp	cx,word ptr labelbuf+dpb
+	jae	badrec
+	sub	ax,word ptr labelbuf+offtrk
+	jb	badrec
+	mul	word ptr labelbuf+dpb
+	or	dx,dx
+	jnz	badrec
+	add	ax,cx
+	jc	badrec
+	cmp	ax,maxrec
+	ja	badrec
+	jmps	recordok
+badrec:	stc
+	ret
+recordok:
+	mov	bx,ax
+	and	bx,15
+	mov	cl,4
+	shr	ax,cl
+	mov	cx,word ptr labelbuf+nbad
+	jcxz	mapped
+	mov	si,offset labelbuf+badtab
+	mov	di,word ptr labelbuf+lastz
+badzone:
+	cmp	ax,[si]
+	je	remap
+	add	si,2
+	dec	di
+	loop	badzone
+	jmps	mapped
+remap:	mov	ax,di
+mapped:
+	; Zone = four 512-byte sectors. Check before narrowing to 16 bits.
+	cmp	ax,3fffh
+	ja	outside
+	shl	ax,1
+	shl	ax,1
+	shr	bx,1
+	shr	bx,1
+	add	bx,ax
+	mov	ax,word ptr labelbuf+offtrk
+	xor	ch,ch
+	mov	cl,nspt
+	mul	cx
+	add	ax,bx
+	adc	dx,0
+	cmp	dx,parthi
+	jb	outside
+	ja	endbound
+	cmp	ax,partlo
+	jb	outside
+endbound:
+	cmp	dx,endhi
+	ja	outside
+	jb	pack
+	cmp	ax,endlo
+	jae	outside
+pack:	cmp	dx,cx
+	jae	outside
+	div	cx
+	inc	dx
+	mov	bx,dx
+	xor	dx,dx
+	mov	cl,nheads
+	div	cx
+	cmp	ax,1023
+	ja	outside
+	mov	dh,dl
+	mov	dl,mounted
+	mov	ch,al
+	ror	ah,1
+	ror	ah,1
+	or	bl,ah
+	mov	cl,bl
+	clc
+	ret
+outside:stc
+	ret
+
+mounted	db	0
+candidate db	0
+nheads	db	0
+nspt	db	0
+firstc	dw	0
+partlo	dw	0
+parthi	dw	0
+endlo	dw	0
+endhi	dw	0
+maxrec	dw	0
+labelbuf rb	512
+	end

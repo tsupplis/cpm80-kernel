@@ -24,8 +24,10 @@
 	db	'DF32'
 	jmp	native
 
-cold:	xra	a
+cold:	lxi	sp,80h	; native call below needs a valid 8080 stack
+	xra	a
 	sta	3
+	call	native	; function 0: CP/M boot drive from loader DL
 	sta	4
 	jmp	start
 warm:	lxi	sp,80h	; transient may leave its stack inside the CCP
@@ -67,24 +69,48 @@ write:	mvi	a,14
 native:	db	0edh,0edh,82h	; NEC CALLN 82h
 	ret
 
-; Drive A, 32 logical records per track, 2K blocks and 64 directory entries.
-select:	lxi	h,0
-	mov	a,c
+; Per-drive DPH scratch and allocation vectors belong to BDOS. Disk
+; buffers may be shared. Native SELDSK supplies the label DPB for HDs;
+; removable 320K drives use independent changed-media checksum vectors.
+select:	lxi	d,hddpb
+	mvi	a,9
+	call	native
+	lxi	h,0
 	ora	a
-	rnz
+	rz
+	dcr	a
+	jz	flpdph
+	dcr	a
+	lxi	h,hddph
+	jmp	dphofs
+flpdph:	mov	a,c
 	lxi	h,dph
+dphofs:	rlc
+	rlc
+	rlc
+	rlc
+	mov	e,a
+	mvi	d,0
+	dad	d
 	ret
 sectran:	mov	h,b
 	mov	l,c
 	ret
 dph:	dw	0,0,0,0,dirbuf,dpb,checkv,allocv
+	dw	0,0,0,0,dirbuf,dpb,checkv+16,allocv+20
+	dw	0,0,0,0,dirbuf,dpb,checkv+32,allocv+40
+	dw	0,0,0,0,dirbuf,dpb,checkv+48,allocv+60
+hddph:	dw	0,0,0,0,dirbuf,hddpb,0,hdalv
+	dw	0,0,0,0,dirbuf,hddpb+15,0,hdalv+256
 dpb:	dw	32
 	db	4,15,1
 	dw	157,63
 	db	80h,0
 	dw	16,1
 dirbuf:	ds	128
-checkv:	ds	16
-allocv:	ds	20
+checkv:	ds	64
+allocv:	ds	80
+hddpb:	ds	30
+hdalv:	ds	512
 	end
 

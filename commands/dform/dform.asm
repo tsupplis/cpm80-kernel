@@ -69,6 +69,9 @@ optend:	mov	a,b
 	call	space
 	jnz	usage
 
+; Page zero points to WBOOT (BIOS base+3). The 17 standard 3-byte
+; entries end at BIOS base+51, hence WBOOT+48. The four-byte signature
+; precedes a JMP entry. Patch the private fdcall operand once per launch.
 ; Locate the extension relative to JMP WBOOT. Older BIOSes exit here.
 parsed:	lhld	1
 	lxi	d,48
@@ -190,6 +193,10 @@ advance:lda	track
 savetrk:sta	track
 	ret
 
+; Arguments to the native BIOS: A=operation, B=cylinder, C=sector
+; (1..8), D=head, E=floppy, HL=512-byte guest buffer. A returns the
+; ROM error status, or zero. FORMAT constructs its IDs on the native side.
+; The default verify pass compares every byte, including the boot track.
 ; Five attempts per operation, including byte comparison on verify.
 io:	mvi	a,5
 	sta	retries
