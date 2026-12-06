@@ -85,7 +85,7 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | --- | --- | --- |
 | `asm80` | Original | CP/M 2.2 assembler with the DRI phase-error fix |
 | `ddt80` | Original | CP/M 2.2 debugger and relocator |
-| `dform` | — | PC floppy formatter with boot-track installation and read-back verification |
+| `dform` | — | Floppy formatter backported from `cpm86-kernel`, with boot-track installation and read-back verification |
 | `dump` | Original | CP/M 2.2 hexadecimal file dump |
 | `ed` | Original | CP/M 2.2 PL/M editor with its assembly move routine |
 | `help80` | — | PL/M command help reader |
