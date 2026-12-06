@@ -120,7 +120,7 @@ The floppy BIOS reads one side of a track at a time when there is room between t
 
 The OS and development floppies use CP/M-86 filesystem layouts. `DFORM B:` formats and verifies a 320 KiB disk. Use `DFORM B: [720]` or `DFORM B: [1440]` for matching 3½-inch media and drives. It accepts drives A and B only. The new disk has the boot sector and loader. Copy the intended system file to it as `cpm.sys` to make it bootable.
 
-The BIOS also reads and writes existing Digital Research hard-disk partitions (MBR type DBh) with a CP/M-86 disk label, up to 8 MiB per supported volume. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. The interchange test boots from floppy and uses the hard disk as a data volume.
+CP/M-80 can read and write hard-disk data volumes shared with `cpm86-kernel`. To prepare a new hard disk, boot CP/M-86 and use its HDMAINT utility (`hdmaint.cmd`) to create and initialize the volume. CP/M-80 supports Digital Research partitions (MBR type DBh) with a CP/M-86 disk label, up to 8 MiB per volume. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. The interchange test boots from floppy and uses the hard disk as a data volume.
 
 ## Verification
 
