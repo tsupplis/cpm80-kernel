@@ -1,7 +1,7 @@
-	title 'DFORM - CP/M-80 320K floppy formatter'
+	title 'DFORM - CP/M-80 PC floppy formatter'
 ; Port of the CP/M-86 DFORM ROM BIOS path. The kernel supplies the two
 ; boot stages at build time. The appended boot track is also the reference
-; for read-back verification. Logical tracks 40..79 traverse head 1 backwards.
+; for read-back verification. Logical tracks on head 1 traverse cylinders backwards.
 	org	100h
 bdos	equ	5
 	jmp	start
@@ -30,21 +30,33 @@ start:	lxi	sp,stack
 	call	next
 	jz	usage
 option:	mov	a,m
+	lxi	d,size320
 	cpi	'3'
+	jz	capacity
+	lxi	d,size720
+	cpi	'7'
+	jz	capacity
+	lxi	d,size1440
+	cpi	'1'
 	jnz	flag
-	lxi	d,cap
-	mvi	c,3
-digit:	mov	a,b
+capacity:
+	lda	gotcap
 	ora	a
-	jz	usage
-	ldax	d
+	jnz	usage
+	inr	a
+	sta	gotcap
+	xchg
+	shld	sizeptr
+	xchg
+digit:	ldax	d
+	cpi	'$'
+	jz	optend
 	cmp	m
 	jnz	usage
-	inx	d
 	call	next
-	dcr	c
-	jnz	digit
-	jmp	optend
+	jz	usage
+	inx	d
+	jmp	digit
 flag:	cpi	'Q'
 	jz	quick
 	cpi	'V'
@@ -61,7 +73,7 @@ setopt:	mov	c,a
 	call	next
 optend:	mov	a,b
 	ora	a
-	jz	parsed
+	jz	usage
 	mov	a,m
 	cpi	']'
 	jnz	option
@@ -86,7 +98,33 @@ match:	ldax	d
 	dcr	b
 	jnz	match
 	shld	fdcall+1
-	mvi	a,40h
+	; Copy the selected geometry after its printable, $-terminated name.
+	lhld	sizeptr
+skipcap: mov	a,m
+	inx	h
+	cpi	'$'
+	jnz	skipcap
+	lxi	d,bias
+	mvi	b,6
+getgeom: mov	a,m
+	stax	d
+	inx	h
+	inx	d
+	dcr	b
+	jnz	getgeom
+	lda	bias
+	ora	a
+	jz	getdrv
+	mvi	a,41h	; older DF32 BIOSes return 1 (320K only)
+	call	fdcall
+	lxi	h,capbit
+	ana	m
+	jz	nobios
+	mvi	a,1
+	sta	image+510
+	lda	marker
+	sta	image+511
+getdrv:	mvi	a,40h
 	call	fdcall
 	mov	b,a
 	lda	drive
@@ -95,6 +133,11 @@ match:	ldax	d
 	adi	'A'
 	sta	letter
 	lxi	d,confirm
+	call	print
+	lhld	sizeptr
+	xchg
+	call	print
+	lxi	d,flpmsg
 	call	print
 answer:	call	poll
 	ora	a
@@ -108,30 +151,38 @@ answer:	call	poll
 	jnz	answer
 	lxi	d,fmtmsg
 	call	print
-	mvi	a,45h
+	lda	bias
+	adi	45h
 	sta	op
 fmtloop:	call	io
 	call	advance
 	jnz	fmtloop
 	lxi	d,wrtmsg
 	call	print
-	mvi	a,43h
+	lda	bias
+	adi	43h
 	sta	op
 	lxi	h,image
 	shld	bufptr
 wrloop:	call	io
+	lda	sector
+	cpi	8
+	jz	wrend
 	lhld	bufptr
 	lxi	d,512
 	dad	d
 	shld	bufptr
 	call	incsec
-	jnz	wrloop
+	jmp	wrloop
+wrend:	mvi	a,1
+	sta	sector
 	lda	opts
 	cpi	2
 	jz	unver
 	lxi	d,vermsg
 	call	print
-	mvi	a,42h
+	lda	bias
+	adi	42h
 	sta	op
 	lxi	h,readbuf
 	shld	bufptr
@@ -180,21 +231,23 @@ poll:	mvi	c,6
 	jmp	bdos
 incsec:	lda	sector
 	inr	a
-	cpi	9
+	lxi	h,seclim
+	cmp	m
 	jnz	savesec
 	mvi	a,1
 savesec:sta	sector
 	ret
 advance:lda	track
 	inr	a
-	cpi	80
+	lxi	h,trklim
+	cmp	m
 	jnz	savetrk
 	mvi	a,0
 savetrk:sta	track
 	ret
 
 ; Arguments to the native BIOS: A=operation, B=cylinder, C=sector
-; (1..8), D=head, E=floppy, HL=512-byte guest buffer. A returns the
+; (one based), D=head, E=floppy, HL=512-byte guest buffer. A returns the
 ; ROM error status, or zero. FORMAT constructs its IDs on the native side.
 ; The default verify pass compares every byte, including the boot track.
 ; Five attempts per operation, including byte comparison on verify.
@@ -205,10 +258,12 @@ retry:	call	poll
 	jz	cancel
 	lda	track
 	mvi	d,0
-	cpi	40
+	lxi	h,cyls
+	cmp	m
 	jc	chs
 	mov	c,a
-	mvi	a,79
+	lda	trklim
+	dcr	a
 	sub	c
 	inr	d
 chs:	mov	b,a
@@ -227,7 +282,8 @@ chs:	mov	b,a
 	ora	a
 	jnz	failed
 	lda	op
-	cpi	42h
+	ani	0fh
+	cpi	2
 	rnz
 	lxi	h,readbuf
 	lxi	b,512
@@ -235,6 +291,8 @@ chs:	mov	b,a
 	ora	a
 	jnz	fillcmp
 	lda	sector
+	cpi	9
+	jnc	fillcmp
 	dcr	a
 	add	a
 	mov	d,a
@@ -298,12 +356,25 @@ putch:	mov	e,a
 	jmp	bdos
 fdcall:	jmp	0
 
-cap:	db	'320'
+; Name, BIOS operation bias, cylinders, logical tracks, sector limit,
+; boot marker, capability bit. The 320K boot image is already marked.
+size320: db	'320$',0,40,80,9,1,1
+size720: db	'720$',10h,80,160,10,72,2
+size1440: db	'1440$',20h,80,160,19,144,4
+sizeptr: dw	size320
+gotcap:	db	0
+bias:	ds	1
+cyls:	ds	1
+trklim:	ds	1
+seclim:	ds	1
+marker:	ds	1
+capbit:	ds	1
 sig:	db	'DF32'
-help:	db	13,10,'Usage: DFORM A: or B: [320V] or [320Q]',13,10,'$'
-oldbios:db	13,10,'320K floppy BIOS required.',13,10,'$'
+help:	db	13,10,'Usage: DFORM A: or B: [320|720|1440, optional V or Q]',13,10,'$'
+oldbios:db	13,10,'Selected floppy format requires a compatible BIOS.',13,10,'$'
 absent:	db	13,10,'Floppy drive not installed.',13,10,'$'
-confirm:db	13,10,'Erase 320K floppy '
+confirm:db	13,10,'Erase $'
+flpmsg: db	'K floppy '
 letter:	db	'A: (Y/N)? $'
 fmtmsg:	db	13,10,'Formatting...',13,10,'$'
 wrtmsg:	db	'Writing boot track...',13,10,'$'

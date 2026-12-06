@@ -530,22 +530,43 @@ fdnone:	xor	al,al
 ; Only floppy numbers 0 and 1 are legal. DFORM needs raw writes solely
 ; to install track zero; all other tracks get their E5 fill from FORMAT.
 fdcheck:
-	mov	rddrive,0ffh	; raw operations can replace or format a track
-	cmp	al,45h
-	ja	fdbad
+	cmp	al,41h		; bit 0=320K, bit 1=720K, bit 2=1440K
+	jne	fdprofile
+	mov	al,7
+	ret
+; Each request carries its geometry. 4xh is the original DF32 ABI,
+; 5xh and 6xh select 720K and 1440K. The low nibble selects the ROM op.
+fdprofile:
+	mov	rddrive,0ffh
+	mov	di,bx		; caller's buffer
+	mov	ah,al
+	and	ah,0fh
+	and	al,0f0h
+	mov	bx,2808h	; cylinders, sectors
+	mov	fmtdpt+5,2ah
+	mov	fmtdpt+7,50h
+	cmp	al,40h
+	je	fdlimits
+	mov	bx,5009h
+	mov	fmtdpt+5,1bh
+	cmp	al,50h
+	je	fdlimits
+	cmp	al,60h
+	jne	fdbad
+	mov	bl,18
+	mov	fmtdpt+7,6ch
+fdlimits:
+	mov	fmtdpt+4,bl
 	cmp	dl,1
 	ja	fdbad
 	cmp	dh,1
 	ja	fdbad
-	cmp	ch,40
+	cmp	ch,bh
 	jae	fdbad
 	cmp	cl,1
 	jb	fdbad
-	cmp	cl,8
+	cmp	cl,bl
 	ja	fdbad
-	mov	di,bx
-	mov	ah,al
-	and	ah,0fh
 	mov	al,1
 	cmp	ah,2
 	je	fdrom
@@ -553,6 +574,8 @@ fdcheck:
 	je	fdids
 	cmp	ah,3
 	jne	fdbad
+	cmp	cl,8		; boot payload fits in the first eight sectors
+	ja	fdbad
 	or	ch,ch
 	jnz	fdbad
 	or	dh,dh
@@ -571,8 +594,8 @@ fdcheck:
 	jmps	fdrom
 fdbad:	mov	al,1
 	ret
-; INT 13h/AH=05h consumes eight four-byte C/H/R/N descriptors.
-; R runs 1..8 and N=2 means 512 bytes. The ROM takes its fill byte from
+; INT 13h/AH=05h consumes one four-byte C/H/R/N descriptor per sector.
+; R starts at 1 and N=2 means 512 bytes. The ROM takes its fill byte from
 ; the diskette parameter table, independently of the descriptor buffer.
 fdids:	push	cx
 	push	cs
@@ -581,7 +604,8 @@ fdids:	push	cx
 	mov	al,ch
 	mov	ah,dh
 	mov	bx,0201h
-	mov	cx,8
+	xor	cx,cx
+	mov	cl,fmtdpt+4
 fdid:	stosw
 	xchg	ax,bx
 	stosw
@@ -589,9 +613,10 @@ fdid:	stosw
 	xchg	ax,bx
 	loop	fdid
 	pop	cx
-	mov	ax,0508h
+	mov	al,fmtdpt+4
+	mov	ah,5
 fdrom:
-	; Install DSKMAINT's eight-sector, E5-fill DPT for this ROM call.
+	; Install the selected E5-fill DPT for this ROM call.
 	; Restore the original IVT entry before returning to the transient.
 	mov	si,ax
 	xor	ax,ax

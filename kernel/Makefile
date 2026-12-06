@@ -7,7 +7,7 @@ GENCMD ?= cpm86_gencmd
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
-all: cpm80.sys ccp.bin bdos.bin cbios.hex boot.bin loader.bin
+all: cpm80.sys ccp.bin bdos.bin boot.bin loader.bin
 
 %.hex: %.asm Makefile
 	$(RM) $@

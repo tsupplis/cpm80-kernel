@@ -182,12 +182,13 @@
 
   ///1DFORM
 
-  DFORM B: [320V]
+  DFORM B:                 Format and verify a 320K floppy (default).
+  DFORM B: [720]           Format and verify a 720K floppy.
+  DFORM B: [1440]          Format and verify a 1440K floppy.
 
-  Format a 320K floppy in drive A or B. Confirm with Y to erase the
-  selected disk, or N to cancel. The default verifies the formatted
-  sectors. [320Q] skips verification. The formatter writes the boot
-  track. Copy CPM.SYS to the formatted disk to make it bootable.
+  Select drive A or B and the capacity of the drive and disk. Answer Y
+  to erase the disk or N to cancel. Add Q to skip verification, for
+  example [720Q]. Copy CPM.SYS to the formatted disk to make it bootable.
 
   ///1DIR
 

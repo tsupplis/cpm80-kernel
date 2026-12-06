@@ -83,8 +83,8 @@ def guest(folder):
                     proc.wait()
 
 
-def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage=None,
-             hd_geometry=None, cpm86=None, pip86=None):
+def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
+             hd_geometry=None, cpm86=None, pip86=None, system80=None):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
@@ -92,7 +92,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage
     run(sys.executable, ROOT / 'tools/mk320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
     files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
-             'CPM80.SYS': KERNEL / 'cpm80.sys', 'CPM86.SYS': cpm86}
+             'CPM80.SYS': system80 or KERNEL / 'cpm80.sys', 'CPM86.SYS': cpm86}
     for name in ('CPM.SYS', *names):
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
@@ -123,7 +123,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage
         (folder / 'sample.txt').write_bytes(b'DR VOLUME INTERCHANGE OK\r\n\x1a')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'sample.txt', '0:SAMPLE.TXT')
     if format_floppy:
-        run('psi', '-n', '320', '-F', '165', '-o', 'target.psi')
+        run('psi', '-n', str(format_floppy), '-F', '165', '-o', 'target.psi')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
     run(sys.executable, ROOT / 'tools/cpm86twist.py', 'twist', 'logical.img', 'boot.img')
@@ -201,7 +201,10 @@ def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage
             send('key Return')
             wait('VT52 DONE', prompt=True)
         if hd_stage:
-            if hd_stage == 'seed':
+            if hd_stage == 'reject':
+                command('dir c:')
+                wait('Select')
+            elif hd_stage == 'seed':
                 command('pip c:v20read.txt=a:sample.txt')
                 wait('pip c:v20read.txt=a:sample.txt', prompt=True)
                 command('type c:v20read.txt')
@@ -213,17 +216,18 @@ def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage
                 command('type c:v20out.txt')
             else:
                 command('type c:v20out.txt')
-            wait('DR VOLUME INTERCHANGE OK', prompt=True)
+            if hd_stage != 'reject':
+                wait('DR VOLUME INTERCHANGE OK', prompt=True)
         if format_floppy:
             command('dform c:')
             wait('Usage: DFORM', prompt=True)
-            command('dform b:')
-            wait('Erase 320K floppy B: (Y/N)?')
+            command('dform b:' if format_floppy == 320 else f'dform b: [{format_floppy}]')
+            wait(f'Erase {format_floppy}K floppy B: (Y/N)?')
             send('key n')
             wait('Cancelled.', prompt=True)
-            command('dform b:')
+            command('dform b:' if format_floppy == 320 else f'dform b: [{format_floppy}]')
             # Wait for the new prompt, beyond the previous cancellation.
-            wait('Erase 320K floppy B: (Y/N)?', at_cursor=True)
+            wait(f'Erase {format_floppy}K floppy B: (Y/N)?', at_cursor=True)
             send('key y')
             wait('Format complete. Verified.', prompt=True, timeout=180)
     if direct80:
@@ -241,9 +245,12 @@ def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage
         boot = (KERNEL / 'boot.bin').read_bytes()
         loader = (KERNEL / 'loader.bin').read_bytes()
         track[:len(boot)] = boot
-        track[511] = 1
+        if format_floppy == 320:
+            track[511] = 1
+        else:
+            track[510:512] = bytes([1, format_floppy // 10])
         track[0x900:0x900+len(loader)] = loader
-        assert data == track + bytes([0xe5]) * (327680-4096), 'Formatted disk differs'
+        assert data == track + bytes([0xe5]) * (format_floppy*1024-4096), 'Formatted disk differs'
 
 
 
@@ -383,12 +390,32 @@ def main():
             data_start = (cylinder+1)*heads*sectors*512
             end = 512*(int.from_bytes(entry[8:12], 'little')+int.from_bytes(entry[12:16], 'little'))
             assert result[:data_start] == original[:data_start] and result[end:] == original[end:]
+            # Clear block zero's reservation on a disposable disk, retaining
+            # a valid label checksum. Mount must reject it before any write.
+            invalid = bytearray(original)
+            assert invalid[offset+50] & 0x80
+            invalid[offset+50] &= 0x7f
+            checksum = int.from_bytes(invalid[offset+510:offset+512], 'little')
+            invalid[offset+510:offset+512] = ((checksum + 128) & 0xffff).to_bytes(2, 'little')
+            (d / 'hard.img').write_bytes(invalid)
+            run_case(d, KERNEL / 'cpm80.sys', (), None, cpm80, hd_stage='reject', hd_geometry=geometry)
+            assert (d / 'hard.img').read_bytes() == invalid
+            print('PASS hard disk rejects an unreserved directory block', flush=True)
         return
     if args.dform:
-        with tempfile.TemporaryDirectory() as folder:
-            run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=True)
-        print('PASS DFORM: rejected C:, cancelled B:, formatted B:, verified all 327680 bytes')
+        for size in (320, 720, 1440):
+            with tempfile.TemporaryDirectory() as folder:
+                run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=size)
+            print(f'PASS DFORM {size}K: drive checks, cancellation, full format and byte comparison', flush=True)
         return
+    # Truncate inside the final allocation block: counting whole blocks
+    # would incorrectly let this through despite the missing file record.
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        short = d / 'short.sys'
+        short.write_bytes((KERNEL / 'cpm80.sys').read_bytes()[:-128])
+        run_case(d, None, both[:1], None, 'Invalid system image', system80=short)
+        print('PASS selector rejects truncated code group', flush=True)
     cases = [('direct CP/M-80', KERNEL / 'cpm80.sys', (), None, cpm80),
              ('direct CP/M-86', cpm86, (), None, 'A>'),
              ('only CP/M-86', None, both[1:], None, 'A>'),

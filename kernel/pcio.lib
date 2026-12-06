@@ -2,8 +2,8 @@
 ; Jump slots are three bytes wide. DS=CS on entry; callers save guest
 ; registers. The 8080 code sees only its standard BIOS interface.
 hdorg	equ	1c00h
-vidorg	equ	2d40h
-edorg	equ	03580h
+vidorg	equ	2d80h
+edorg	equ	035c0h
 	org	hdorg
 hdmount:
 	org	hdorg+3
