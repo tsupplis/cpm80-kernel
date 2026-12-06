@@ -85,10 +85,10 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | --- | --- | --- |
 | `asm80` | Original | CP/M 2.2 assembler with the DRI phase-error fix |
 | `ddt80` | Original | CP/M 2.2 debugger and relocator |
-| `dform` | — | Floppy formatter backported from `cpm86-kernel`, with boot-track installation and read-back verification |
+| `dform` | — | Floppy formatter backported from [CP/M-86 dform](https://github.com/tsupplis/cpm86-kernel/tree/main/commands/dform), with boot-track installation and read-back verification |
 | `dump` | Original | CP/M 2.2 hexadecimal file dump |
 | `ed` | Original | CP/M 2.2 PL/M editor with its assembly move routine |
-| `help80` | — | PL/M command help reader |
+| `help80` | — | CP/M 2.2 PL/M command help reader |
 | `help80.hlp` | — | Built from `help80/help.dat` with topics for the OS and development commands |
 | `hexcom` | — | Digital Research HEXCOM 3.0, assembled for CP/M-80 |
 | `load` | Original | CP/M 2.2 Intel HEX to COM loader |
