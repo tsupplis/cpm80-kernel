@@ -1,6 +1,6 @@
-TOOLS=asm.com
+TOOLS=asm80.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
@@ -15,7 +15,7 @@ HEXPAT=pcdev_hexpat
 	test -s $@
 
 MODULES=as0com as1io as2scan as3sym as4sear as5oper as6main
-asm.com: $(addsuffix .hex,$(MODULES))
+asm80.com: $(addsuffix .hex,$(MODULES))
 	HEXCOM_NO_PAD=1 $(HEXCOM) as0com
 	mv as0com.com as0com.bin
 	@set -e; prev=as0com; for mod in $(filter-out as0com,$(MODULES)); do \

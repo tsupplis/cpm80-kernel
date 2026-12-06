@@ -7,6 +7,7 @@ kernel commands:
 check: all
 	$(MAKE) -C kernel check
 	$(MAKE) -C commands check
+	python3 tests/help80.py $(OS_CMDS) dir era ren save type user mac80 rmac80 link80 lib80 sid80
 clean:
 	$(MAKE) -C kernel clean
 	$(MAKE) -C commands clean
@@ -17,9 +18,10 @@ clean:
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
-OS_CMDS = asm ddt dump ed hexcom load pip stat submit xsub dform ver80
-OS_FILES = $(foreach c,$(OS_CMDS),commands/$(c)/$(c).com)
-DEV_FILES = $(wildcard dev/*.com dev/*.rel) commands/ed/ed.com commands/hexcom/hexcom.com commands/pip/pip.com commands/submit/submit.com
+OS_CMDS = asm80 ddt80 dump ed help80 hexcom load pip stat submit xsub dform ver80
+OS_FILES = $(foreach c,$(OS_CMDS),commands/$(c)/$(c).com) commands/help80/help80.hlp
+DEV_CMDS = asm80 ed hexcom pip submit
+DEV_FILES = $(wildcard dev/*.com dev/*.rel) $(foreach c,$(DEV_CMDS),commands/$(c)/$(c).com)
 MEDIA_SRC = Makefile diskdefs tools/mkmedia.py tools/mk320.py tools/cpm86twist.py kernel/boot.bin kernel/loader.bin
 MKMEDIA = python3 -B tools/mkmedia.py --boot kernel/boot.bin --loader kernel/loader.bin
 

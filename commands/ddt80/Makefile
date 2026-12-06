@@ -1,8 +1,8 @@
-TOOLS=ddt.com
+TOOLS=ddt80.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
-RMAC=$(TNYLPO) ../../dev/rmac.com
-LINK80=$(TNYLPO) ../../dev/link.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
+RMAC=$(TNYLPO) ../../dev/rmac80.com
+LINK80=$(TNYLPO) ../../dev/link80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
@@ -20,14 +20,14 @@ HEXPAT=pcdev_hexpat
 	$(RMAC) $*
 	test -s $@
 
-ddt.spr: ddt1asm.rel ddt2mon.rel
+ddt80.spr: ddt1asm.rel ddt2mon.rel
 	$(RM) $@
 	# LINK treats readable stdin (including EOF) as a user abort.
 	mkfifo $@.in
-	trap '$(RM) $@.in' 0; $(LINK80) 'ddt.spr=ddt1asm,ddt2mon[OS]' <> $@.in
+	trap '$(RM) $@.in' 0; $(LINK80) 'ddt80.spr=ddt1asm,ddt2mon[OS]' <> $@.in
 	test -s $@
 
-ddt.com: ddt.spr ddt0mov.hex
+ddt80.com: ddt80.spr ddt0mov.hex
 	$(HEXPAT) $< $@ < ddt0mov.hex
 
 check: all

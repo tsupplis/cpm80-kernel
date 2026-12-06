@@ -1,6 +1,6 @@
 TOOLS=dform.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
 HEXCOM=pcdev_hexcom
 KERNEL=../../kernel
 

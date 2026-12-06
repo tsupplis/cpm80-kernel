@@ -56,7 +56,7 @@ The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 st
 
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities, `DFORM.COM` and `VER80.COM`. The development disk contains the assemblers, linker, BASIC tools, runtime libraries, ED, PIP and SUBMIT. Both disks include Digital Research’s HEXCOM 3.0, built from `HEXCOM.ASM` in `cpm3-s.zip`. At the CP/M prompt, `HEXCOM NAME` converts `NAME.HEX` to `NAME.COM`.
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities including DDT80, `DFORM.COM`, `VER80.COM`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `HELP80.HLP` on the current drive. The development disk contains ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0, built from `HEXCOM.ASM` in `cpm3-s.zip`. At the CP/M prompt, `HEXCOM NAME` converts `NAME.HEX` to `NAME.COM`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ python3 tests/cpmboot.py ../cpm86-kernel --hard "$CPM86_HD_IMAGE"
 | `kernel/` | Working and frozen CCP, BDOS and skeletal CBIOS, MDS references, and the PC boot and BIOS donors |
 | `commands/` | One directory per command, with the original module names in lowercase |
 | `base/` | Eleven unmodified COM files from the historical collection, plus MOVCPM1 and SYSGEN1 as build references |
-| `dev/` | Nine development binaries from the sibling CP/M-86 collection and RMAC from the Unix source archive |
+| `dev/` | Nine development binaries from the sibling CP/M-86 collection, RMAC from the Unix source archive and the original LIB 1.1 and SID 1.4 binaries from DRI disk 09 (`lastdri/09/LIB.CPM` and `SID.CPM`) |
 | `local/` | The four input archives and their file inventory |
 
 `local/FILES.txt` records every ZIP member, its size and SHA-256, and the destination of each extracted file. It also identifies the donor revision for the development binaries. Archive member bytes, including line endings and CP/M end-of-file bytes, are preserved. The two license files supplied with the project are at the root.
@@ -123,7 +123,7 @@ The historical source collection provides the following modules. The five PL/M c
 | Command | Historical sources | Historical COM versus Unix rebuild |
 | --- | --- | --- |
 | ASM | `AS0COM`, `AS1IO`, `AS2SCAN`, `AS3SYM`, `AS4SEAR`, `AS5OPER`, `AS6MAIN` (.ASM) | Same first 8,171 bytes, then 21 zero bytes. The Unix source changes the 1.4 banner to 2.0 and adds the scanner change found in the binary. |
-| DDT | `DDT0MOV.ASM` relocator, `DDT1ASM.ASM` assembler/disassembler, `DDT2MON.ASM` monitor | 307 differing bytes at equal length. The Unix build relocates and links the two body modules before overlaying the relocator. |
+| DDT80 | `DDT0MOV.ASM` relocator, `DDT1ASM.ASM` assembler/disassembler, `DDT2MON.ASM` monitor | 307 differing bytes at equal length. The Unix build relocates and links the two body modules before overlaying the relocator. |
 | DUMP | `DUMP.ASM` | Same first 275 bytes, then 237 additional bytes in the archived COM |
 | ED | `ED.PLM`, `ED20PAT.ASM` assembly speedup | Archived `ED.COM` differs. Alternate `ED1.COM` matches all 6,564 Unix bytes, followed by 92 bytes of 1Ah. |
 | LOAD | `LOAD.PLM` | Exact, 1,729 bytes |
@@ -150,7 +150,7 @@ The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179c
 
 The 320 KiB medium has 40 cylinders, two heads, eight 512-byte sectors per track, 32 logical 128-byte records per track, 2,048-byte allocation blocks and 64 directory entries. Logical tracks 0–39 traverse head 0 forwards. Tracks 40–79 traverse head 1 from cylinder 39 down to 0. One reserved logical track provides 4,096 bytes. CCP and BDOS alone occupy 5,632 bytes in the historical layout. The donor puts its boot sector and loader in the reserved track and stores the system image in the filesystem. The V20 system uses that same loader and filesystem layout.
 
-The sibling's `cpm80/asm.com` matches the historical ASM exactly. Its DDT differs in six bytes and its LOAD adds 63 bytes of 1Ah. For consistent provenance, all `base/` binaries come from `cpm2-plm.zip`. The nine sibling binaries and the Unix-source RMAC are in `dev/`. Its LINK matches archived LINK, while its MAC differs in ten bytes. The original inventory comparison used archived MAC. The maintained Makefile uses the sibling MAC and checks the frozen and DRI-patched BDOS separately.
+The sibling's `cpm80/asm80.com` matches the historical ASM exactly. Its DDT differs in six bytes and its LOAD adds 63 bytes of 1Ah. For consistent provenance, all `base/` binaries come from `cpm2-plm.zip`. The reference copies of ASM and DDT are stored as `base/asm80.com` and `base/ddt80.com`. The nine sibling binaries and the Unix-source RMAC are in `dev/`. Its LINK matches archived LINK, while its MAC differs in ten bytes. The original inventory comparison used archived MAC. The maintained Makefile uses the sibling MAC and checks the frozen and DRI-patched BDOS separately.
 
 ---
 

@@ -98,7 +98,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         # Output a byte stream directly via CBIOS CONOUT (WBOOT+9).
         # Wait in BDOS console input so the monitor can inspect attributes.
         shutil.copyfile(KERNEL.parent / 'tests/vt52.asm', folder / 'video.asm')
-        run('tnylpo', '-n', KERNEL.parent / 'dev/mac.com', 'video')
+        run('tnylpo', '-n', KERNEL.parent / 'dev/mac80.com', 'video')
         # Build VIDEO.COM in the guest and compare its program bytes after shutdown.
         subprocess.run(['pcdev_hexcom', 'video'], cwd=folder, check=True,
                        env=dict(os.environ, HEXCOM_NO_PAD='1'), stdout=subprocess.PIPE)
@@ -255,10 +255,26 @@ def check_media(ref, folder, size, minimum_ram=False):
             'CP/M BDOS Version (2.2)', 'Machine (MCS80/Z80)',
             'BDOS Address (0xEC00)', 'BIOS Address (0xFA00)', 'TPA Size (58.7K)',
         ], screen
+        console.command('help80 user')
+        console.wait('The USER command sets the current user number.')
+        console.wait('HELP80>', at_cursor=True)
+        console.command('')
+        console.wait('A>', prompt=True)
         console.command('dir b:')
-        console.wait('MAC      COM', prompt=True)
+        console.wait('MAC80    COM', prompt=True)
         console.command('b:pip a:medtest.com=b:ed.com')
         console.wait('b:pip a:medtest.com=b:ed.com', prompt=True, timeout=60)
+        if size == 320 and not minimum_ram:
+            # Exercise SID's relocation, file load, memory display and warm boot.
+            console.command('b:sid80 b:hexcom.com')
+            screen = console.wait('#', at_cursor=True)
+            assert 'SID VERS 1.4' in screen, screen
+            console.command('d100')
+            header = (root / 'commands/hexcom/hexcom.com').read_bytes()[:3]
+            console.wait('0100: ' + header.hex(' ').upper())
+            console.wait('#', at_cursor=True)
+            console.command('g0')
+            console.wait('A>', prompt=True)
         if size == 320:
             # Time varies by host. Check the actual B: sector transfers while
             # loading BASIC, including the single-sector path on an 80K PC.

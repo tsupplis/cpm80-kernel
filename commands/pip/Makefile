@@ -44,7 +44,7 @@ pip.mod: pip.obj mcd80p.obj
 # The DRI overlays address the published PL/M-80 3.1 image.
 pipfix.hex: pipfix.asm Makefile
 	$(RM) $@
-	tnylpo -n ../../dev/mac.com pipfix
+	tnylpo -n ../../dev/mac80.com pipfix
 	test -s $@
 
 pip.com: pip.hex pipfix.hex

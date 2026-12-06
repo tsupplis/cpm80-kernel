@@ -1,6 +1,6 @@
 TOOLS=hexcom.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
@@ -8,7 +8,7 @@ all: $(TOOLS)
 
 HEXCOM=pcdev_hexcom
 
-%.hex: %.asm ../../dev/mac.com Makefile
+%.hex: %.asm ../../dev/mac80.com Makefile
 	$(RM) $@
 	$(MAC) $*
 	test -s $@

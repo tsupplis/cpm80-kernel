@@ -1,0 +1,851 @@
+
+  ///1ASM80
+
+  Syntax:
+
+     ASM80 filename{.xyz}
+
+  Explanation:
+
+  ASM80, the CP/M 2.2 assembler, reads assembly language statements from a
+  file  of  type  .ASM,  assembles  the  statements,  and  produces  two
+  output  files  with the  input  filename  and  filetypes of  .HEX  and
+  .PRN.  Filename.HEX contains  INTEL  hexadecimal  format object  code.
+  Filename.PRN contains an  annotated source listing that  you can print
+  or examine at the console.
+
+  ///2Examples
+
+     A>ASM80 SAMPLE
+
+     A>ASM80 SAMPLE.ABB
+
+  ///2options
+
+  Use options ".xyz" to direct the  input and output of ASM80. Options are
+  position  dependent  and  use  a  letter to  specify  the  source  and
+  destination drives, and console or  zero output. Valid drive names are
+  A thru P. X and Z specify console and zero output, respectively.
+
+     Assembly Options That Direct Input/Output
+
+  x       source drive for .ASM file (A-P)
+
+  y       destination drive for .HEX file (A-P, Z)
+
+  z       destination drive for .PRN file (A-P, X, Z)
+
+  ///1cntrlchars
+
+  Control Character                      Function
+
+  CTRL-C    stops executing program when entered at the system prompt or
+            after CTRL-S.
+
+  CTRL-E    forces a physical carriage return without sending command to
+            CP/M.
+
+  CTRL-I    same as the TAB key.
+
+  CTRL-H    delete character to the left of cursor.
+
+  CTRL-J    sends  command  to  CP/M.  Line feed,  has  same  effect  as
+            carriage return.
+
+  CTRL-M    same as carriage return.
+
+  CTRL-P    echoes console  output to  the list  device, until  the next
+            CTRL-P is pressed.
+
+  CTRL-Q    restarts screen scrolling after a CTRL-S.
+
+  CTRL-R    retypes the  characters to the left  of the cursor on  a new
+            line; updates the command line buffer.
+
+  CTRL-S    stops screen scrolling.
+
+  CTRL-U    deletes current line.
+
+  CTRL-X    same as CTRL-U
+
+  CTRL-Z    ends input from the console (PIP, ED).
+
+  rub/del   deletes and echos the last character typed at the console.
+
+  ///1commands
+
+  CP/M 2.2 Command Format:
+
+        A>COMMAND {command tail} <cr>
+
+  A CP/M 2.2 command line is  composed  of  a  command,  an  optional
+  command  tail, and a carriage return.  The command is the name or
+  filename of a program to be executed.  The optional command  tail
+  can   consist   of  a  drive  specification,  one  or  more  file
+  specifications, and some options or parameters.
+
+  ///2conventions
+               COMMAND CONVENTIONS
+
+  The following special symbols define command syntax.
+
+  {}   surrounds an optional item.
+  |    separates alternative items in a command line.
+  <cr> indicates a carriage return.
+  ^    indicates the Control Key.
+  n    substitute a number for n.
+  s    substitute a string (group) of characters for s.
+  o    substitute an option or option list for o.
+  []   type square brackets to enclose an option list.
+  ()   type parens to enclose a range of options within an option list.
+  RW   Read-Write attribute - opposite of RO
+  RO   Read-Only attribute - opposite of RW
+  SYS  System attribute - opposite of DIR
+  DIR  Directory attribute - opposite of SYS
+   ... preceding element can be repeated as many times as desired.
+  *    wildcard: replaces all or part of a filename and/or filetype.
+  ?    wildcard: replaces any single character
+       in the same position of a filename and/or filetype.
+
+  ///1DDT80
+
+  Syntax:
+
+       DDT80 {pgm-filespec}
+
+  Explanation:
+
+  The  DDT80  dynamic  debugger  tool  allows  you  to  monitor  and  test
+  programs developed for the 8080 microprocessor. DDT80 supports real-time
+  breakpoints,   fully   monitored  execution,   symbolic   disassembly,
+  assembly, and memory display and fill functions.
+
+  ///2Commands
+
+     Command         Meaning       Notes
+
+     As              (Assemble)    Enter  assembly language  statements
+                                   s is the start address
+
+     D{s}{,f}        (Display)        Display memory in hex and ASCII
+                                   s is the start address
+                                   f is the finish address
+
+     Fs,f,c          (Fill)        Fill memory with constant value
+                                   s is the start address
+                                   f is the finish address
+                                   c is an eight-bit data item
+
+     G{s}{,b{,c}}     (Go)         Begin Execution
+                                   s is a start address
+                                   b is a temporary breakpoint
+                                   c is a temporary breakpoint
+
+     Icommand-tail   (Input)       Input CCP command line
+
+     L{s}{,f}        (List)        List 8080 mnemonic instructions
+                                   s is the start address
+                                   f is the finish address
+
+     Ms,f,d          (Move)        Move Memory Block
+                                   s is the start address
+                                   f is the finish address of the block
+                                   d is the destination start address
+
+     R{b}            (Read)        Read file specified by I command
+                                   b is an offset to each address
+
+     Ss              (Set)         Set Memory Values
+                                   s is start address
+
+     T{n}            (Trace)       Trace Program Execution
+                                   n is the number of program steps
+
+     U{n}            (Untrace)     Monitor Execution without Trace
+                                   n is the number of program steps
+
+     X{r}            (Examine)     Examine/alter CPU state.
+                                   r is register A,B,D,H,S or P, or
+                                     flag C,Z,M,E or I
+
+  ///2Examples
+
+  A>DDT80
+
+       CP/M 2.2 loads DDT80 from drive A into memory. DDT80 displays the "-"
+       prompt when it is ready to accept commands.
+
+  A>B:DDT80 SAMPLE.HEX
+
+       CP/M 2.2 loads  DDT80 from drive B and the  program file SAMPLE.HEX
+       into memory from drive A.
+
+  ///1DFORM
+
+  DFORM B: [320V]
+
+  Format a 320K floppy in drive A or B. Confirm with Y to erase the
+  selected disk, or N to cancel. The default verifies the formatted
+  sectors. [320Q] skips verification. The formatter writes the boot
+  track. Copy CPM.SYS to the formatted disk to make it bootable.
+
+  ///1DIR
+
+  DIR {d:}{filespec}
+
+  List directory entries in the current user area. With no filespec,
+  DIR lists all ordinary files on the selected drive. Use * or ? to
+  match filenames. Files with the SYS attribute are omitted.
+
+  ///2Examples
+
+  DIR B:         List files on drive B.
+  DIR *.COM      List executable programs on the current drive.
+
+  ///1DUMP
+
+  Syntax:
+
+      DUMP filespec
+
+  Explanation:
+
+  DUMP displays the contents of a  file  in hexadecimal, with the offset at the start of each line.
+
+  Example:
+
+      A>DUMP ABC.TEX
+
+  ///1ed
+
+  Format:
+
+       ED input-filespec {d:|output-filespec}
+
+  Explanation:
+
+  Character file editor.  To redirect or rename the new version  of
+  the file specify the destination drive or destination filespec.
+
+  ///2commands
+
+                         ED Command Summary
+
+
+  Command              Action
+
+  nA
+        append n lines from original file to memory buffer
+
+  0A
+        append file until buffer is one half full
+
+  #A
+        append file until buffer is full (or end of file)
+
+  B, -B
+        move CP to the beginning (B) or bottom (-B) of buffer
+
+  nC, -nC
+        move CP n characters forward (C) or back (-C) through buffer
+
+  nD, -nD
+        delete n characters before (-D) or from (D) the CP
+
+  E
+        save new file and return to CP/M
+
+  Fstring{^Z}
+        find character string
+
+  H
+        save new file, reedit, use new file as original file
+
+  I<cr>
+        enter insert mode
+
+  Istring{^Z}
+        insert string at CP
+
+  Jsearch_str^Zins_str^Zdel_to_str
+        juxtapose strings
+
+  nK, -nK
+        delete (kill) n lines from the CP
+
+  nL, -nL, 0L
+        move CP n lines
+
+  nMcommands
+        execute commands n times
+
+  n, -n
+        move CP n lines and display that line
+
+  n:
+        move to line n
+
+  :ncommand
+        execute command through line n
+
+  Nstring{^Z}
+        extended find string
+
+  O
+        return to original file
+
+  nP, -nP
+        move CP 23 lines forward and display 23 lines at console
+
+  Q
+        abandon new file, return to CP/M
+
+  R{^Z}
+        read X$$$$$$$.LIB file into buffer
+
+  Rfilespec{^Z}
+        read filespec into buffer
+
+  Sdelete string^Zinsert string
+        substitute string
+
+  nT, -nT, 0T
+        type n lines
+
+  U, -U
+        upper-case translation
+  V, -V
+        line numbering on/off
+  0V
+        display free buffer space
+  nW
+        write n lines to new file
+  0W
+        write until buffer is half empty
+  nX
+        write or append n lines to X$$$$$$$.LIB
+
+  nXfilespec{^Z}
+        write n lines to filespec;
+        append if previous xcommand applied to same file
+
+  0x{^Z}
+        delete file X$$$$$$$.LIB
+
+  0xfilespec{^Z}
+        delete filespec
+  nZ
+        wait n seconds
+
+  Note:  CP points to the current character being referenced in
+         the edit buffer.  Use {^Z} to separate multiple commands
+         on the same line.
+
+  ///2Examples
+
+       A>ED TEST.DAT
+       A>ED TEST.DAT B:
+       A>ED TEST.DAT TEST2.DAT
+       A>ED TEST.DAT B:TEST2.DAT
+
+  ///1era
+
+  Syntax:
+
+       ERA {filespec}
+
+  Explanation:
+
+  The ERA command removes one or more files from the directory of a
+  disk. Wildcard characters are accepted in the filespec. Directory
+  and  data space  are  automatically reclaimed  for  later use  by
+  another file.
+
+  Some vendors  provide an ERA  command that asks  for confirmation
+  when  any wildcards  are  present. Some  vendors  provide an  ERA
+  command that lists the matching files as they are deleted.
+
+  ///2Examples
+
+  A>ERA X.PAS
+
+       Removes the file X.PAS from the disk in drive A.
+
+  A>ERA *.PRN
+
+       All files with the filetype PRN are removed from the disk in
+       drive A.
+
+  A>ERA B:*.*
+  ALL (Y/N)?Y
+
+       All files  on drive B are  removed from the disk,  if 'Y' is
+       typed to confirm.
+
+  ///1filespec
+
+                           FILESPEC FORMAT
+
+  CP/M 2.2 identifies every file  by its unique file specification,
+  which can  consist of three  parts: the drive  specification, the
+  filename,  and the  filetype. The  term "filespec"  indicates any
+  valid combination of the three parts of a file specification, all
+  separated by their appropriate delimiters.  A colon must follow a
+  drive letter. A period must precede a filetype.
+
+  The  symbols and  rules for  the  parts of  a file  specification
+  follow:
+
+  d:          drivespec  optional    single alpha character (A-P)
+  filename    filename               1-8 letters and/or numbers
+  typ         filetype   optional    0-3 letters and/or numbers
+
+  Valid  combinations   of  the  elements   of  a  CP/M   2.2  file
+  specification are:
+
+                filename
+                d:filename
+                filename.typ
+                d:filename.typ
+
+  If you do  not include a drive specifier,  CP/M 2.2 automatically
+  uses the default drive.
+
+  Some CP/M  2.2 commands accept  wildcard (* and ?)  characters in
+  the  filename  and/or  filetype  parts of  the  command  tail.  A
+  wildcard in  the command line  can in one command  reference many
+  matching files on the default or specified user number and drive.
+  (See Commands).
+
+  ///1HELP80
+
+  Syntax:
+
+     HELP80 {topic} {subtopic1 ... subtopic8} {[NOPAGE|LIST]}
+
+  Explanation:
+
+  HELP80  displays  a  list  of  topics   and   provides   summarized
+  information for CP/M 2.2 commands.
+
+  HELP80 topic displays information about that topic.
+  HELP80 topic subtopic displays information about that subtopic.
+
+  Topics can be abbreviated when the prefix is unique.  After  HELP80
+  displays   information   for   your  topic,   it   displays   the
+  special  prompt  HELP80> on your screen,  followed  by  a  list  of
+  subtopics.
+
+   -  Enter ? to display list of main topics.
+   -  Enter a period and subtopic name to access subtopics.
+   -  Enter a period to redisplay what you just read.
+   -  Press the RETURN key to return to the CP/M 2.2 system prompt.
+   -  Press any key to exit a display and return to the HELP80> prompt.
+
+  Option [LIST] disables the clearing of the screen between pages.
+
+  Option [NOPAGE] disables the pause at the end of a page.
+
+  Undocumented option [CREATE] causes the  file HELP.DAT to be processed
+  into a new HELP80.HLP. No help topics are displayed.
+
+  Undocumented option  [EXTRACT] is the reverse  of [CREATE], generating
+  HELP.DAT from HELP80.HLP. No help topics are displayed.
+
+  Examples:
+
+       A>HELP80
+       A>HELP80 ASM80
+       A>HELP80 DIR EXAMPLES
+       HELP80>USER
+
+  ///1HEXCOM
+
+  HEXCOM NAME
+
+  Convert NAME.HEX (Intel HEX) into NAME.COM. HEXCOM replaces an
+  existing NAME.COM. Example: assemble DEMO.ASM with ASM80 DEMO,
+  then run HEXCOM DEMO to produce the transient program.
+
+  ///1LIB80
+
+  LIB80 MYLIB=MOD1,MOD2
+
+  Combine relocatable modules MOD1.REL and MOD2.REL into MYLIB.REL
+  for use with LINK80. Use a new output name to preserve the inputs.
+
+  ///1LINK80
+
+  LINK80 DEMO=MAIN,UTIL
+
+  Link the relocatable modules MAIN.REL and UTIL.REL into DEMO.COM.
+  List the module containing the program entry first.
+
+  ///1LOAD
+
+  Syntax:
+
+      LOAD filename
+
+  Explanation:
+
+  The LOAD Command generates a command file (filetype .COM)  from
+  a   .HEX  input  file.  It  names  the  output file with the same
+  filename as the input file but with filetype .COM.  LOAD always
+  looks for a file with filetype .HEX.
+
+  Example:
+
+  A>LOAD B:PROGRAM
+
+       Generates a command file PROGRAM.COM from the input hex file
+       PROGRAM.HEX.
+
+  ///1MAC80
+
+  MAC80 NAME
+
+  Assemble NAME.ASM with the Digital Research macro assembler. The
+  default outputs are NAME.HEX, NAME.PRN (listing) and NAME.SYM
+  (symbols). Use HEXCOM NAME to convert the HEX file to a COM file.
+
+  ///1PIP
+
+  Syntax:
+
+              DESTINATION              SOURCE
+
+    PIP d:{Gn} | filespec{[Gn]} = filespec{[o]},... | d:{[o]}
+
+  Explanation:
+
+  The file copy program  PIP  copies  files,  combines  files,  and
+  transfers  files  between  disks,  printers,  consoles,  or other
+  devices attached to your computer.  The  first  filespec  is  the
+  destination. The  second filespec is the source.  Use two or more
+  source filespecs separated by commas to combine two or more files
+  into  one file.  [o] is any combination of the available options.
+  The [Gn] option in the destination filespec  tells  PIP  to  copy
+  your file to that user number.
+
+  PIP with no command tail displays an *  prompt  and  awaits  your
+  series  of  commands,  entered  and processed one line at a time.
+  The source or destination can be any CP/M 2.2 logical device.
+
+  ///2Examples
+
+  COPY A FILE FROM ONE DISK TO ANOTHER
+
+       A>PIP b:=a:draft.txt
+       A>PIP b:draft.txt = a:
+
+       B>PIP myfile.dat=A:[G9]
+       A>PIP B:[G3]=myfile.dat
+
+  COPY A FILE AND RENAME IT
+
+       A5>PIP newdraft.txt=oldraft.txt
+       C8>PIP b:newdraft.txt=a:oldraft.txt
+
+  COPY MULTIPLE FILES
+
+       A>PIP b:=draft.*
+       A>PIP b:=*.*
+       B>PIP b:=c:.*.*
+       C>PIP b:=*.txt[g5]
+       C>PIP a:=*.com[wr]
+       B>PIP a:[g3]=c:*.*
+
+  COMBINE MULTIPLE FILES
+
+       A>PIP b:new.dat=file1.dat,file2.dat
+
+  COPY, RENAME AND PLACE IN USER 1
+
+       A>pip newdraft.txt[g1]=oldraft.txt
+
+  COPY, RENAME AND GET FROM USER 1
+
+       A>PIP newdraft.txt=oldraft.txt[g1]
+
+  COPY TO/FROM LOGICAL DEVICES
+
+       A>PIP b:funfile.sue=con:
+       A>PIP lst:=con:
+       A>PIP lst:=b:draft.txt[t8]
+       A>PIP prn:=b:draft.txt
+
+  ///2options
+
+  PIP OPTIONS
+
+  A    Archive. Copy only files that have been  changed  since  the
+       last copy.
+  Dn   Delete any characters past column n.
+  E    Echo transfer to console.
+  F    Filter form-feeds from source data.
+  Gn   Get from or go to user n.
+  H    Test for valid Hex format.
+  I    Ignore :00 Hex data records and test for valid Hex format.
+  L    Translate upper case to lower case.
+  N    Number output lines
+  O    Object file transfer, ^Z ignored.
+  Pn   Set page length to n.  (default n=60)
+  Qs^Z Quit copying from source at string s.
+  R    Read files that have been set to SYStem.
+  Ss^Z Start copying from the source at the string s.
+  Tn   Expand tabs to n spaces.
+  U    Translate lower case to upper case.
+  V    Verify that data has been written correctly.
+  W    Write over Read Only files without console query.
+  Z    Zero the parity bit.
+
+  All  options  except  C,G,K,O,R,V  and  W  force  an  ASCII  file
+  transfer, character by character, terminated by a ^Z.
+
+  ///1REN
+
+  Syntax:
+
+       REN {new-filespec=old-filespec}
+
+  Explanation:
+
+  REN lets  you change  the name of  a file in  the directory  of a
+  disk. Only one filename may be changed with one command.
+
+  ///2Examples
+
+  A>REN NEWFILE.BAS=OLDFILE.BAS
+
+       The file OLDFILE.BAS changes to NEWFILE.BAS on drive A.
+
+  B>REN A:PRINTS.NEW=PRINCE.NEW
+
+       The file PRINCE.NEW on drive  A  changes  to  PRINTS.NEW  on
+       drive A.
+
+  A>REN B:NEWLIST=B:OLDLIST
+
+       The file OLDLIST changes to NEWLIST on drive B.   Since  the
+       second  drive specifier, B:  is implied by the first one, it
+       is unnecessary in this example.  The command line above  has
+       the same effect as the following:
+
+          A>REN B:NEWLIST=OLDLIST
+                     or
+          A>REN NEWLIST=B:OLDLIST
+
+  ///1RMAC80
+
+  RMAC80 NAME
+
+  Assemble NAME.ASM into NAME.REL for use with LINK80 or LIB80.
+  Use a relocatable code segment (CSEG) for code to be linked.
+
+  ///1SAVE
+
+  Syntax:
+
+       SAVE n filespec
+
+  Explanation:
+
+  SAVE copies the contents of memory  to a file. To use SAVE, first
+  perform  the operations  necessary  to setup  the desired  memory
+  content at location 0100H (the TPA).  "n" refers to the number of
+  256-byte pages to be saved.
+
+  ///2Example
+
+  First enter the  name of the program or commands  which loads the
+  desired content into memory.
+
+       A>DDT80 dump.com
+
+  Next, exit the program.
+
+       #g0
+
+  Lastly, save the contents of memory.
+
+       A>SAVE 4 d:dump2.com
+
+  The contents of memory from 100H (Hexadecimal) to 500H is  copied
+  to file DUMP2.COM.
+
+  ///1SID80
+
+  SID80 NAME.COM
+
+  Load an 8080 program into the SID80 symbolic debugger (SID 1.4). At the #
+  prompt, D100 displays memory starting at 0100H. L100 disassembles
+  from that address. G0 returns to CP/M through the warm boot entry.
+
+  ///1STAT
+
+  Syntax:
+
+       STAT {d:}{filespec} {o}
+       STAT d:$R/O
+       STAT {d:}DSK:
+       STAT USR:
+       STAT ldev:=pdev:
+       STAT VAL:
+       STAT DEV:
+
+  Explanation:
+
+  The STAT command displays the following disk drive information:
+
+     Access mode and the amount of free disk space
+     Number of free directory entries for the disk
+     Drive characteristics
+
+  Options "o"  must each  be prefixed with  a dollar-sign  "$". The
+  specified attributes are set on  the specified file(s) Values are
+  "R/O", "R/W", "SYS",  "DIR". The special option  "S" only affects
+  the display of file information, adding a "Size" column. The size
+  column shows the  size of a sparse file, which  will be different
+  from the number of records.
+
+  The  DSK:  parameter  causes  the  drive  characteristics  to  be
+  displayed for the specified drive, or all logged-in drives.
+
+  The USR:  parameter displays a  summary of user number  usage for
+  files on the current default drive.
+
+  Logical devices "ldev"  may be "CON:", "LST:",  "RDR:" or "PUN:".
+  Physical devices  "pdev" depend on the  logical device specified,
+  and possible values may be shown with the STAT VAL: command.
+
+  ///2Examples
+
+  A>STAT
+
+       Instructs the system to display access mode  and  amount  of
+       space left on all logged-in drives.
+
+  A>STAT B:
+
+       Show access mode and amount of space left on drive B.
+
+  A>STAT B:MYFILE.TXT
+
+       Displays information about the file MYFILE.TXT on drive B.
+
+  A>STAT B:$R/O
+
+       Sets drive B to be read-only until the next warm boot.
+
+  A>STAT VAL:
+
+       Displays possible values for STAT commands.
+
+  A>STAT DEV:
+
+       Displays the current logical device assignments.
+
+  ///1SUBMIT
+
+  Syntax:
+
+       SUBMIT {filespec} {argument} ... {argument}
+
+  Explanation:
+
+  The SUBMIT command  lets you execute a group  (batch) of commands
+  from a SUBmit file (a file with filetype of SUB).
+
+  ///2Subfile
+
+  The SUB file can contain the following types of lines:
+
+      Any valid CP/M 2.2 command
+      Any valid CP/M 2.2 command with SUBMIT parameters ($0-$9)
+
+  The command line cannot exceed 128 characters.
+
+  The following lines illustrate the variety of lines which may
+  be entered in a SUB file:
+
+          DIR
+          DIR *.BAK
+          MAC80 $1 $$$4
+          PIP LST:=$1.PRN[T$2 $3 $5]
+          DIR *.ASM
+          DIR B:
+
+  An extension  to SUBMIT is  the XSUB command, which  provides for
+  program input  lines (BDOS function 10)  to be included in  a SUB
+  file.
+
+  ///2Execute
+
+  Syntax:
+
+          SUBMIT
+          SUBMIT filespec
+          SUBMIT filespec argument ... argument
+
+  Examples:
+
+          A>SUBMIT
+          A>SUBMIT SUBA
+          A>SUBMIT AA ZZ SZ
+          A>SUBMIT B:START DIR E:
+
+  ///1TYPE
+
+  Syntax:
+
+          TYPE filespec
+
+  Explanation:
+
+  The TYPE command displays the contents of an ASCII character file
+  on your screen. No paging is  performed, the user must use CTRL-S
+  and CTRL-Q to control the output.
+
+  ///2Examples
+
+  A>TYPE MYPROG.PLI
+
+       Displays the contents of the file MYPROG.PLI on your screen.
+
+  ///1USER
+
+  Syntax:
+
+          USER {number}
+
+  Explanation:
+
+  The USER command sets the current user number. The disk directory
+  can be divided into distinct groups according to a "User Number."
+  User numbers range from 0 through 15.
+
+  Some  vendors display  the  current user  number  along with  the
+  current default drive in the prompt string.
+
+  ///2Examples
+
+  A>USER 3
+
+       This command changes the current User Number to 3.
+
+  ///1VER80
+
+  VER80
+
+  Display the BDOS version, machine family, BDOS and BIOS addresses,
+  and the size of the transient program area (TPA).
+
+  ///1XSUB
+
+  XSUB
+
+  Put XSUB before the interactive command in a SUBMIT file. Programs
+  that read a line through BDOS function 10 can then take their input
+  from subsequent lines of the same submit file.
+

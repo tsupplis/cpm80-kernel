@@ -1,5 +1,5 @@
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../dev/mac.com
+MAC=$(TNYLPO) -n ../dev/mac80.com
 HEXCOM=pcdev_hexcom
 ASM86 ?= cpm86_asm86
 H862BIN ?= pcdev_h862bin

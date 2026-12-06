@@ -1,6 +1,6 @@
 TOOLS=sysgen.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:

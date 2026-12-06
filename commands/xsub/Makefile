@@ -1,8 +1,8 @@
 TOOLS=xsub.com
 TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac.com
-RMAC=$(TNYLPO) ../../dev/rmac.com
-LINK80=$(TNYLPO) ../../dev/link.com
+MAC=$(TNYLPO) -n ../../dev/mac80.com
+RMAC=$(TNYLPO) ../../dev/rmac80.com
+LINK80=$(TNYLPO) ../../dev/link80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
