@@ -227,6 +227,7 @@ readcom:
 	;translate to upper case, store zero at end
 	call saveuser ;user # save in case control c
 	mvi c,rbuff! lxi d,maxlen! call bdos
+cmdret:	; function 10 return site identifies CCP input to the PC editor
 	call setdiska ;no control c, so restore diska
 	noread:	;enter here from submit file
 	;set the last character to zero for later scans

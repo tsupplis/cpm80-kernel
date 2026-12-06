@@ -1,5 +1,6 @@
 	title 'CP/M-80 IBM PC 320K BIOS'
 	maclib map80
+	maclib bdosusr
 	org	biobase
 	jmp	cold
 	jmp	warm
@@ -24,13 +25,34 @@
 	db	'DF32'
 	jmp	native
 
-cold:	lxi	sp,80h	; native call below needs a valid 8080 stack
+; Only the installed PC BDOS dispatches function 10 here. The archived
+; image and the page-zero BDOS entry stay intact. DE is the caller buffer.
+linein:	mvi	a,3eh
+	call	native
+	ora	a
+	rz			; native editor accepted the line
+	dcr	a
+	jz	0		; historical Ctrl-C warm boot
+	dcr	a
+	jz	oldread		; application uses the original BDOS reader
+	sta	ccpread		; gate keyboard cancellation for this CCP read
+	call	oldread
+	xra	a
+	sta	ccpread
+	ret
+ccpread: db	0
+
+cold:	lxi	h,linein
+	shld	fnbase+20	; install once; warm boot only restores CCP
+	lxi	sp,80h	; native call below needs a valid 8080 stack
 	xra	a
 	sta	3
 	call	native	; function 0: CP/M boot drive from loader DL
 	sta	4
 	jmp	start
-warm:	lxi	sp,80h	; transient may leave its stack inside the CCP
+warm:	xra	a
+	sta	ccpread
+	lxi	sp,80h	; transient may leave its stack inside the CCP
 	mvi	a,1	; restore the CCP from its native resident copy
 	call	native
 start:	lxi	sp,80h
@@ -51,7 +73,18 @@ start:	lxi	sp,80h
 status:	mvi	a,2
 	jmp	native
 conin:	mvi	a,3
-	jmp	native
+	call	native
+	cpi	3
+	rnz
+	lda	ccpread
+	ora	a
+	mvi	a,3
+	rz
+	mvi	c,'^'
+	call	conout
+	mvi	c,'C'
+	call	conout
+	jmp	0
 conout:	mvi	a,4
 	jmp	native
 listst:	mvi	a,0ffh

@@ -164,8 +164,22 @@ setdma:	cmp	al,12
 	mov	dma,cx
 	jmps	done
 transfer:
+	cmp	al,3eh
+	jne	checkdisk
+	mov	rddrive,0ffh	; keyboard input permits a floppy change
+	mov	es,bank
+	call	editline	; DS=CS, ES:DX guest function 10 buffer
+	jmps	done
+checkdisk:
 	cmp	al,40h
-	jb	logical
+	jae	formatcall
+	cmp	al,13
+	je	logical
+	cmp	al,14
+	je	logical
+	mov	al,1		; unknown calls must not perform disk I/O
+	jmps	done
+formatcall:
 	call	floppy
 	jmps	done
 logical:

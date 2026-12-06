@@ -165,8 +165,8 @@ extmask:
 	add	ax,bx
 	jc	reject2
 	mov	maxrec,ax
-	cmp	word ptr labelbuf+drm,2047
-	ja	reject2
+	call	dirvalid
+	jc	reject2
 	test	word ptr labelbuf+checks,7fffh
 	jnz	reject2
 	cmp	word ptr labelbuf+zonesz,16
@@ -198,6 +198,32 @@ reject2:
 reject:	pop	di
 	pop	es
 	xor	al,al
+	ret
+
+; Each 128-byte record holds four directory entries. The highest directory
+; block must fit the medium and the 16-bit AL0/AL1 bitmap. Block zero is
+; the high bit of AL0. Additional reserved blocks on valid labels are OK.
+dirvalid:
+	mov	ax,word ptr labelbuf+drm
+	cmp	ax,2047
+	ja	baddir
+	mov	cl,byte ptr labelbuf+bshift
+	add	cl,2
+	shr	ax,cl
+	cmp	ax,word ptr labelbuf+dsm
+	ja	baddir
+	cmp	ax,16
+	jae	baddir
+	mov	cx,ax
+	inc	cx
+	mov	ax,word ptr labelbuf+dirbits
+	xchg	al,ah
+dirbit:	shl	ax,1
+	jnc	baddir
+	loop	dirbit
+	clc
+	ret
+baddir:	stc
 	ret
 
 ; Read MBR/label with a bounded retry. The resident buffer is in the

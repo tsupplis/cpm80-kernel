@@ -1,10 +1,6 @@
-"""Boot the 320K selector and direct kernel boot paths on PCE.
+"""Boot the packaged V20 system on disposable PCE media."""
 
-Pass the CP/M-86 reference project as the sole argument. Its cpm.sys,
-media tools, diskdefs and PCE config are test inputs. Each test uses
-a disposable floppy. Both kernels are installed byte for byte.
-"""
-
+import argparse
 from contextlib import contextmanager
 import os
 import re
@@ -15,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-KERNEL = Path(__file__).resolve().parents[1] / 'kernel'
+ROOT = Path(__file__).resolve().parents[1]
+KERNEL = ROOT / 'kernel'
 
 
 class Console:
@@ -58,6 +55,16 @@ class Console:
 
 
 
+def attach_roms(folder):
+    roms = Path(os.environ.get('PCE_ROM_DIR', ROOT / 'rom')).resolve()
+    if not roms.is_dir():
+        raise SystemExit('Supply the PCE ROMs in rom/ or set PCE_ROM_DIR')
+    # Hard-disk interchange boots three guests in the same disposable folder.
+    link = folder / 'rom'
+    if link.resolve() != roms:
+        link.symlink_to(roms)
+
+
 @contextmanager
 def guest(folder):
     with (folder / 'pce.log').open('wb') as log:
@@ -76,15 +83,16 @@ def guest(folder):
                     proc.wait()
 
 
-def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_stage=None, hd_geometry=None):
+def run_case(folder, direct, names, key, expected, format_floppy=False, hd_stage=None,
+             hd_geometry=None, cpm86=None, pip86=None):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
-    (folder / 'diskdefs').write_bytes((ref / 'diskdefs').read_bytes())
-    run(sys.executable, ref / 'tools/mk320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
+    (folder / 'diskdefs').write_bytes((ROOT / 'diskdefs').read_bytes())
+    run(sys.executable, ROOT / 'tools/mk320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
     files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
-             'CPM80.SYS': KERNEL / 'cpm80.sys', 'CPM86.SYS': ref / 'cpm.sys'}
+             'CPM80.SYS': KERNEL / 'cpm80.sys', 'CPM86.SYS': cpm86}
     for name in ('CPM.SYS', *names):
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
@@ -95,6 +103,10 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         probe = (code + b'WARM BOOT TEST$').ljust(256, b'.')
         (folder / 'probe.com').write_bytes(probe)
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'probe.com', '0:PROBE.COM')
+        shutil.copyfile(ROOT / 'tests/edit80.asm', folder / 'edit80.asm')
+        run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'edit80')
+        run('pcdev_hexcom', 'edit80')
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'edit80.com', '0:EDIT80.COM')
         # Output a byte stream directly via CBIOS CONOUT (WBOOT+9).
         # Wait in BDOS console input so the monitor can inspect attributes.
         shutil.copyfile(KERNEL.parent / 'tests/vt52.asm', folder / 'video.asm')
@@ -106,7 +118,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/hexcom/hexcom.com', '0:HEXCOM.COM')
     if hd_stage:
-        pip = KERNEL.parent / 'commands/pip/pip.com' if direct80 else ref / 'commands/pip/pip.cmd'
+        pip = KERNEL.parent / 'commands/pip/pip.com' if direct80 else pip86
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', pip, '0:' + pip.name.upper())
         (folder / 'sample.txt').write_bytes(b'DR VOLUME INTERCHANGE OK\r\n\x1a')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'sample.txt', '0:SAMPLE.TXT')
@@ -114,11 +126,9 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
         run('psi', '-n', '320', '-F', '165', '-o', 'target.psi')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
-    run(sys.executable, ref / 'tools/cpm86twist.py', 'twist', 'logical.img', 'boot.img')
-    cfg = (ref / 'cpm86-exp-320.cfg').read_text().replace('model = "8088"', 'model = "v20"')
-    cfg = re.sub(r'(?m)^path\s*=.*', f'path = "{ref / "rom"}"', cfg)
-    cfg = re.sub(r'disk\s*\{.*?\}', '', cfg, flags=re.S)
-    cfg = cfg.replace('driver = "sdl"', 'driver = "null"').replace('sdl:lowpass=5000', 'null')
+    run(sys.executable, ROOT / 'tools/cpm86twist.py', 'twist', 'logical.img', 'boot.img')
+    cfg = (ROOT / 'cpm80.cfg').read_text()
+    attach_roms(folder)
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
     if hd_stage:
@@ -152,6 +162,16 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
             command('dir')
             wait('CPM      SYS', prompt=True)
         if direct80:
+            command('edit80')
+            wait('APP INPUT>', at_cursor=True)
+            for name in ('a', '+Ctrl c -Ctrl', 'b', 'Return'):
+                send('key ' + name + '\nc 20000')
+            wait('APP INPUT OK', prompt=True)
+            for name in ('t', 'e', 's', 't'):
+                send('key ' + name + '\nc 20000')
+            wait('A>test', at_cursor=True)
+            send('key +Ctrl c -Ctrl')
+            wait('WBOOT VECTOR OK', prompt=True)
             for user in (15, 3, 0):
                 command(f'user {user}')
                 status = f' CP/M-80 V2.2 U{user}'
@@ -207,7 +227,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
             send('key y')
             wait('Format complete. Verified.', prompt=True, timeout=180)
     if direct80:
-        run(sys.executable, ref / 'tools/cpm86twist.py', 'untwist', 'boot.img', 'result.img')
+        run(sys.executable, ROOT / 'tools/cpm86twist.py', 'untwist', 'boot.img', 'result.img')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:COPY.COM', 'copy.com')
         assert (folder / 'copy.com').read_bytes() == probe, 'SAVE payload differs'
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:VIDEO.COM', 'guest.com')
@@ -227,7 +247,7 @@ def run_case(ref, folder, direct, names, key, expected, format_floppy=False, hd_
 
 
 
-def check_media(ref, folder, size, minimum_ram=False):
+def check_media(folder, size, minimum_ram=False):
     """Boot the shipped pair using the distributed machine configuration.
 
     Copy both images before writing. Copy ED from B to A in the guest and
@@ -237,7 +257,7 @@ def check_media(ref, folder, size, minimum_ram=False):
     for name in (f'cpm80-{size}.img', f'cpm80-{size}-dev.img'):
         shutil.copyfile(root / name, folder / name)
     shutil.copyfile(root / 'diskdefs', folder / 'diskdefs')
-    (folder / 'rom').symlink_to(ref / 'rom')
+    attach_roms(folder)
     cfg = (root / 'cpm80.cfg').read_text()
     if minimum_ram:
         cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', r'\g<1>80K', cfg)
@@ -247,7 +267,23 @@ def check_media(ref, folder, size, minimum_ram=False):
     (folder / 'test.cfg').write_text(cfg)
     with guest(folder) as console:
         console.wait('CP/M-80 V2.2 U0', prompt=True)
-        console.command('ver80')
+        # Ctrl-C must discard a partial CCP command without waiting for Return.
+        for key in ('t', 'e', 's', 't'):
+            console.send('key ' + key + '\nc 20000')
+        console.wait('A>test', at_cursor=True)
+        console.send('key +Ctrl c -Ctrl')
+        screen = console.wait('A>test^C', prompt=True)
+        assert [row.strip() for row in screen.splitlines() if row.strip()][-3:-1] == [
+            'A>test^C', 'A>'], screen
+        # Insert a missing character in the middle, then recall and execute.
+        for key in ('v', 'e', '8', '0', 'Left', 'Left', 'r'):
+            console.send('key ' + key + '\nc 20000')
+        console.wait('A>ver80', at_cursor=True)
+        console.send('key Return')
+        console.wait('TPA Size (58.7K)', prompt=True)
+        console.send('key Up')
+        console.wait('A>ver80', at_cursor=True)
+        console.send('key Return')
         screen = console.wait('TPA Size (58.7K)', prompt=True)
         rows = [row.rstrip() for row in screen.splitlines()]
         start = rows.index('CP/M BDOS Version (2.2)')
@@ -303,20 +339,30 @@ def check_media(ref, folder, size, minimum_ram=False):
 
 
 def main():
-    ref = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--media', action='store_true')
+    mode.add_argument('--dform', action='store_true')
+    mode.add_argument('--hard', type=Path, metavar='IMAGE')
+    parser.add_argument('--cpm86', type=Path, metavar='SYS', help='include CP/M-86 boot cases')
+    parser.add_argument('--pip86', type=Path, metavar='CMD', help='CP/M-86 PIP for disk interchange')
+    args = parser.parse_args()
+    cpm86 = args.cpm86.resolve() if args.cpm86 else None
+    if args.hard and not (cpm86 and args.pip86):
+        parser.error('--hard requires --cpm86 and --pip86')
     both = ('CPM80.SYS', 'CPM86.SYS')
     cpm80 = 'CP/M-80 V2.2 U0'
-    if sys.argv[2:] == ['--media']:
+    if args.media:
         for size in (320, 720, 1440):
             with tempfile.TemporaryDirectory() as tmp:
-                check_media(ref, Path(tmp), size)
+                check_media(Path(tmp), size)
             print(f'PASS {size}K OS boot, VER80, dev directory and cross-drive copy', flush=True)
         with tempfile.TemporaryDirectory() as tmp:
-            check_media(ref, Path(tmp), 320, minimum_ram=True)
+            check_media(Path(tmp), 320, minimum_ram=True)
         print('PASS 80 KiB RAM: sector reads, cross-drive copy and BASIC launch', flush=True)
         return
-    if len(sys.argv) == 4 and sys.argv[2] == '--hard':
-        original = Path(sys.argv[3]).read_bytes()
+    if args.hard:
+        original = args.hard.read_bytes()
         mbr = original[:512]
         entry = next(mbr[i:i+16] for i in range(446, 510, 16) if mbr[i+4] == 0xdb)
         heads, sectors = entry[5]+1, entry[6]&63
@@ -329,30 +375,32 @@ def main():
             d = Path(tmp)
             (d / 'hard.img').write_bytes(original)
             for phase in ('seed', 'copy', 'readback'):
-                direct = KERNEL / 'cpm80.sys' if phase == 'copy' else ref / 'cpm.sys'
-                run_case(ref, d, direct, (), None, cpm80 if phase == 'copy' else 'A>',
-                         hd_stage=phase, hd_geometry=geometry)
+                direct = KERNEL / 'cpm80.sys' if phase == 'copy' else cpm86
+                run_case(d, direct, (), None, cpm80 if phase == 'copy' else 'A>',
+                         hd_stage=phase, hd_geometry=geometry, cpm86=cpm86, pip86=args.pip86.resolve())
                 print(f'PASS hard disk {phase}', flush=True)
             result = (d / 'hard.img').read_bytes()
             data_start = (cylinder+1)*heads*sectors*512
             end = 512*(int.from_bytes(entry[8:12], 'little')+int.from_bytes(entry[12:16], 'little'))
             assert result[:data_start] == original[:data_start] and result[end:] == original[end:]
         return
-    if sys.argv[2:] == ['--dform']:
+    if args.dform:
         with tempfile.TemporaryDirectory() as folder:
-            run_case(ref, Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=True)
+            run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=True)
         print('PASS DFORM: rejected C:, cancelled B:, formatted B:, verified all 327680 bytes')
         return
     cases = [('direct CP/M-80', KERNEL / 'cpm80.sys', (), None, cpm80),
-             ('direct CP/M-86', ref / 'cpm.sys', (), None, 'A>'),
+             ('direct CP/M-86', cpm86, (), None, 'A>'),
              ('only CP/M-86', None, both[1:], None, 'A>'),
              ('only CP/M-80', None, both[:1], None, cpm80),
              ('select CP/M-86', None, both, '2', 'A>'),
              ('select CP/M-80', None, both, '1', cpm80),
              ('neither file', None, (), None, 'Missing CPM80.SYS and CPM86.SYS')]
     for label, direct, names, key, expected in cases:
+        if not cpm86 and (label == 'direct CP/M-86' or 'CPM86.SYS' in names):
+            continue
         with tempfile.TemporaryDirectory() as folder:
-            run_case(ref, Path(folder), direct, names, key, expected)
+            run_case(Path(folder), direct, names, key, expected, cpm86=cpm86)
         print(f'PASS {label}', flush=True)
 
 

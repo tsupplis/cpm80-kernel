@@ -12,6 +12,10 @@
 	jmp	VIDOUT
 	jmp	KEYSTAT
 	jmp	KEYIN
+	jmp	linekey
+	jmp	linecheck
+	jmp	linehide
+	jmp	lineshow
 BS	equ	8
 LF	equ	10
 CR	equ	13
@@ -108,6 +112,35 @@ KEYSTAT2:
 ; Empty, reads the ROM BIOS keyboard and checks whether the
 ; Scan code maps to a programmable function key string.
 
+; These entries are used only during a buffered read. Report the physical
+; cursor column and carry set when no-wrap or a partial escape needs BDOS.
+linecheck:
+	mov	al,byte ptr CURSOR
+	test	WRAPFLAG,TRUE
+	jz	lineold
+	cmp	word ptr STATE,offset VIDNORM
+	jne	lineold
+	clc
+	ret
+lineold:
+	stc
+	ret
+
+linehide:
+	mov	ax,CURCUR
+	mov	edshape,ax
+	jmp	VCUROFF
+lineshow:
+	mov	cx,edshape
+	jmp	VSETCUR1
+linekey:
+	mov	edkeys,1
+	call	KEYIN
+	mov	edkeys,0
+	ret
+edkeys	db	0
+edshape	dw	0
+
 KEYIN:
 	call	refreshuser
 	push	si
@@ -128,6 +161,30 @@ KEYIN3:
 	and	al,7Fh			; strip high bit
 	jnz	KEYIN2			; printable ASCII: return it
 
+; Translate navigation only during line editing. Other extended keys still
+; expand through the user's PFK table. A zero translation consumes Down.
+	cmp	edkeys,0
+	je	rawscan
+	mov	dl,ah
+	push	si
+	mov	si,offset editscan
+edscan:
+	lodsw
+	or	al,al
+	jz	edmiss
+	cmp	al,dl
+	je	edmatch
+	jmps	edscan
+edmatch:
+	mov	al,ah
+	pop	si
+	or	al,al
+	jz	KEYIN1
+	jmp	KEYIN2
+edmiss:
+	pop	si
+	mov	ah,dl
+rawscan:
 ; Scan code only (AL=0, AH=scan code) — check PFK table
 
 	push	cx
@@ -803,6 +860,7 @@ userstore:
 userdone:
 	ret
 
+editscan db 4bh,1,4dh,6,47h,80h,4fh,81h,48h,17h,50h,0,53h,7,0,0
 PFKSCAN	db	'SRQPOMKIHGDCBA@?>=<;'
 
 PFKTABLE	db	'DIR A:',CR,0,'............'	; F1

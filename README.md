@@ -6,7 +6,7 @@ includes CP/M-80 and its optional 8086 boot selector. **You supply CP/M-86
 from your own installation** for dedicated CP/M-86 or dual boot. Neither the floppy images nor `disks.zip` contains a CP/M-86 kernel.
 
 
-The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from the frozen sources and match the kernel carried by the archived `MOVCPM1.COM`. The standalone V20 system uses this CCP and the patched 8080 BDOS, with native IBM PC console and disk services.
+The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. The standalone V20 system uses this CCP and the patched 8080 BDOS, with native IBM PC console and disk services.
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
@@ -22,7 +22,7 @@ The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. Both assemble from
 | [Intel tools](https://github.com/ogdenpm/intel80tools) | PL/M-80 3.1 compiler and ISIS tools for rebuilding the PL/M commands |
 | [pce-286](https://github.com/tsupplis/pce-286) | NEC V20 emulator for interactive boot and regression tests |
 
-The layout follows `ccpm86-kernel`. The top-level Makefile delegates to `kernel/` and `commands/`. Each command has a self-contained Makefile with `all`, `check` and `clean`. Outputs are written beside the sources. Both the build and its checks run with the project’s entire `local/` directory absent.
+The project builds from this checkout alone using the tools listed above. The top-level Makefile delegates to `kernel/` and `commands/`. Each command has a self-contained Makefile with `all`, `check` and `clean`. Outputs are written beside the sources. Both the build and its checks run with the project’s entire `local/` directory absent.
 
 ```sh
 make
@@ -38,14 +38,15 @@ The Makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run 
 ## Boot
 
 All three configurations use the same CP/M-86 boot sector and loader. The
-loader opens `CPM.SYS` in user area 0. The contents of that file determine
-what starts. Use a copy of the OS floppy when changing configurations.
+loader searches for `CPM.SYS` across user areas 0–15. Install a single
+copy in user 0 to keep the boot choice unambiguous. The selector searches
+user 0 for its two kernels. Use a copy of the OS floppy when changing configurations.
 
 | Configuration | Install as `CPM.SYS` | Other system files in user 0 |
 | --- | --- | --- |
 | Dedicated CP/M-86 | A byte-for-byte copy of **your own** CP/M-86 `CPM.SYS` | None required |
 | Dedicated CP/M-80 (shipped default) | A byte-for-byte copy of this project's `kernel/cpm80.sys` | None required |
-| CP/M-Boot selector | A byte-for-byte copy of this project's `kernel/cpmboot.sys` | Copy this project's kernel as `CPM80.SYS` and **your own unchanged CP/M-86 kernel** as `CPM86.SYS` |
+| CP/M-Boot selector | A byte-for-byte copy of this project's `CPMBOOT.SYS` | Copy this project's kernel as `CPM80.SYS` and **your own unchanged CP/M-86 kernel** as `CPM86.SYS` |
 
 With both kernels installed, the selector offers **1 for CP/M-80** and
 **2 for CP/M-86**. With one installed it starts that kernel automatically.
@@ -54,9 +55,31 @@ native x86 mode. CP/M-80 then enters V20 8080 mode.
 
 The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
+### Command-line editing
+
+The V20 PC console uses the CP/M-86 EXP editing keys at the CCP prompt and
+in applications that use BDOS function 10, including HELP80.
+
+| Key | Action |
+| --- | --- |
+| Left / Ctrl-A; Right / Ctrl-F | Move left; move right |
+| Home; End; Ctrl-B | Beginning; end; toggle beginning/end |
+| Backspace / Rubout; Delete / Ctrl-G | Delete left; delete at cursor |
+| Ctrl-K; Ctrl-X | Delete to end; delete to beginning |
+| Up / Ctrl-W | Recall when empty; otherwise move to end |
+| Ctrl-U; Ctrl-R; Ctrl-E | Clear; retype; continue on a new row |
+| Ctrl-P | Toggle printer echo |
+| Ctrl-C at the CCP prompt | Discard the current command and warm boot immediately |
+
+Recall keeps the last nonempty line, up to 127 characters, and respects
+each application's input buffer size. A blank line or Ctrl-U preserves
+the previous entry. Raw keyboard input keeps its VT52 and function-key
+mappings. With wrapping disabled or a video escape sequence pending,
+function 10 uses the original CP/M 2.2 input routine.
+
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities including DDT80, `DFORM.COM`, `VER80.COM`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `HELP80.HLP` on the current drive. The development disk contains ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0, built from `HEXCOM.ASM` in `cpm3-s.zip`. At the CP/M prompt, `HEXCOM NAME` converts `NAME.HEX` to `NAME.COM`.
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `CPM.SYS`, the optional selector as `CPMBOOT.SYS`, the command utilities including DDT80, `DFORM.COM`, `VER80.COM`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `HELP80.HLP` on the current drive. The development disk also carries `CPMBOOT.SYS` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0, built from `HEXCOM.ASM` in `cpm3-s.zip`. At the CP/M prompt, `HEXCOM NAME` converts `NAME.HEX` to `NAME.COM`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |
@@ -64,7 +87,7 @@ The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 st
 | 720 KiB | `cpm80-720.img` | `cpm80-720-dev.img` |
 | 1440 KiB | `cpm80-1440.img` | `cpm80-1440-dev.img` |
 
-For a visual boot in PCE, run `./cpm80-pce 320` beside the images. Substitute `720` or `1440` for the other pairs. The launcher uses `cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
+For a visual boot in PCE, run `./cpm80 320` beside the images. Substitute `720` or `1440` for the other pairs. The launcher uses `cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
 
 ## Disk support
 
@@ -76,13 +99,22 @@ The BIOS also reads and writes existing Digital Research hard-disk partitions (M
 
 ## Verification
 
-Run the following after `make images`. The PCE tests use disposable media. The hard-disk check takes an existing CP/M-86 hard-disk image and tests a temporary copy.
+Run these checks after `make images`. They use the included media tools,
+disk definitions and PCE config, and the same ROMs as the visual launcher.
+All guest writes go to disposable copies.
 
 ```sh
-python3 tests/cpmboot.py ../cpm86-kernel
-python3 tests/cpmboot.py ../cpm86-kernel --media
-python3 tests/cpmboot.py ../cpm86-kernel --dform
-python3 tests/cpmboot.py ../cpm86-kernel --hard "$CPM86_HD_IMAGE"
+python3 tests/cpmboot.py
+python3 tests/cpmboot.py --media
+python3 tests/cpmboot.py --dform
+```
+
+For interoperability tests, supply your own CP/M-86 system file. The
+hard-disk test also uses your CP/M-86 PIP.CMD and an existing DR hard-disk image.
+
+```sh
+python3 tests/cpmboot.py --cpm86 "$CPM86_SYS"
+python3 tests/cpmboot.py --hard "$CPM86_HD_IMAGE" --cpm86 "$CPM86_SYS" --pip86 "$CPM86_PIP"
 ```
 
 ## Source collection
@@ -92,7 +124,7 @@ python3 tests/cpmboot.py ../cpm86-kernel --hard "$CPM86_HD_IMAGE"
 | `kernel/` | Working and frozen CCP, BDOS and skeletal CBIOS, MDS references, and the PC boot and BIOS donors |
 | `commands/` | One directory per command, with the original module names in lowercase |
 | `base/` | Eleven unmodified COM files from the historical collection, plus MOVCPM1 and SYSGEN1 as build references |
-| `dev/` | Nine development binaries from the sibling CP/M-86 collection, RMAC from the Unix source archive and the original LIB 1.1 and SID 1.4 binaries from DRI disk 09 (`lastdri/09/LIB.CPM` and `SID.CPM`) |
+| `dev/` | Nine development binaries from the CP/M-86 collection, RMAC from the Unix source archive and the original LIB 1.1 and SID 1.4 binaries from DRI disk 09 (`lastdri/09/LIB.CPM` and `SID.CPM`) |
 | `local/` | The four input archives and their file inventory |
 
 `local/FILES.txt` records every ZIP member, its size and SHA-256, and the destination of each extracted file. It also identifies the donor revision for the development binaries. Archive member bytes, including line endings and CP/M end-of-file bytes, are preserved. The two license files supplied with the project are at the root.
@@ -138,7 +170,7 @@ The Unix binary README attributes DDT and XSUB differences to the contents of un
 
 ## IBM PC and V20 adaptation
 
-The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
+The included PC sources were adapted from `cpm86-kernel` at revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
 
 | Port file or responsibility | Donor or constraint |
 | --- | --- |
@@ -150,7 +182,7 @@ The donor below is the sibling `cpm86-kernel` checkout at revision `c229fe92179c
 
 The 320 KiB medium has 40 cylinders, two heads, eight 512-byte sectors per track, 32 logical 128-byte records per track, 2,048-byte allocation blocks and 64 directory entries. Logical tracks 0–39 traverse head 0 forwards. Tracks 40–79 traverse head 1 from cylinder 39 down to 0. One reserved logical track provides 4,096 bytes. CCP and BDOS alone occupy 5,632 bytes in the historical layout. The donor puts its boot sector and loader in the reserved track and stores the system image in the filesystem. The V20 system uses that same loader and filesystem layout.
 
-The sibling's `cpm80/asm80.com` matches the historical ASM exactly. Its DDT differs in six bytes and its LOAD adds 63 bytes of 1Ah. For consistent provenance, all `base/` binaries come from `cpm2-plm.zip`. The reference copies of ASM and DDT are stored as `base/asm80.com` and `base/ddt80.com`. The nine sibling binaries and the Unix-source RMAC are in `dev/`. Its LINK matches archived LINK, while its MAC differs in ten bytes. The original inventory comparison used archived MAC. The maintained Makefile uses the sibling MAC and checks the frozen and DRI-patched BDOS separately.
+The CP/M-86 collection’s `ASM80.COM` matches the historical ASM exactly. Its DDT differs in six bytes and its LOAD adds 63 bytes of 1Ah. For consistent provenance, all `base/` binaries come from `cpm2-plm.zip`. The reference copies of ASM and DDT are stored as `base/asm80.com` and `base/ddt80.com`. The nine imported binaries and the Unix-source RMAC are in `dev/`. Its LINK matches archived LINK, while its MAC differs in ten bytes. The original inventory comparison used archived MAC. The maintained Makefile uses the included MAC80 and checks the frozen and DRI-patched BDOS separately.
 
 ---
 

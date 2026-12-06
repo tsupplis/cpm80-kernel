@@ -33,17 +33,20 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com
 
 # Join the separately assembled absolute native modules for GENCMD.
 # Each H86 has its own end record and CP/M EOF padding.
-cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86
-	awk '/^:00....01/{nextfile} /^:/{print} END{print ":00000001FF"}' $^ > $@
+cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 joinh86.py
+	python3 joinh86.py $(filter %.h86,$^) > $@
 
-cpm80.h86 pcvideo.h86 pchdisk.h86: pcio.lib
-pcvideo.h86: bdosusr.lib
+cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86: pcio.lib
+pcvideo.h86 lineedit.h86 v20bios.hex: bdosusr.lib
 # Export the live user byte from the assembled V20 BDOS. MAC emits its
 # symbol map alongside the HEX file. Recover it if removed independently.
 bdos80.sym: bdos80.hex
-	@test -s $@ || $(MAC) bdos80
-bdosusr.lib: bdos80.sym
-	awk '{for (i=2; i<=NF; i++) if ($$i == "USRCODE") {addr=$$(i-1); n++}} END {if (n!=1 || addr !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/) exit 1; print "usraddr equ 0" addr "h"}' $< > $@
+ccp80.sym: ccp80.hex
+bdos80.sym ccp80.sym:
+	@test -s $@ || $(MAC) $(basename $@)
+bdosusr.lib: bdos80.sym ccp80.sym bdosvars.awk
+	awk -f bdosvars.awk bdos80.sym ccp80.sym > $@
+
 cpm80.h86: pcdisks.lib
 
 cpm80.sys: cpm80k.h86 core80.bin
