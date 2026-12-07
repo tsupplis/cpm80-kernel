@@ -22,11 +22,11 @@
 	cseg
 	include map80.lib
 	include pcio.lib
-	; The loader fixes CS at 0051h. Physical 4000h is the first byte
-; above the native area at the minimum RAM size. With extra RAM we can
+	; The loader fixes CS at 0051h. Physical 5000h is the first byte
+; above the optional Z80 interpreter. With extra RAM we can
 ; use the gap below the 8080 bank for one floppy track. Even an 18-sector
 ; transfer ends below physical 10000h, within one XT DMA page.
-trkseg	equ	0400h
+trkseg	equ	0500h
 trkbuf	equ	(trkseg-0051h)*16
 	org	2500h
 entry:	mov	cs:bootdisk,dl
@@ -114,7 +114,32 @@ trap:	sti
 	push	cs
 	pop	ds
 	cld
-	cmp	al,0
+	cmp	al,3ch
+	je	zprobe
+	cmp	al,3dh
+	je	zlaunch
+	call	service
+	jmp	done
+; At 80 KiB the execution bank covers the optional interpreter. Its
+; code and state fit below trkseg when there is at least 84 KiB.
+zprobe:	xor	al,al
+	cmp	bank,trkseg
+	jb	zabsent
+	inc	al
+zabsent: jmp	done
+zlaunch: cmp	bank,trkseg
+	jb	zexit
+	mov	es,bank
+	mov	di,offset service
+	call	zentry
+	or	ax,ax
+	jz	zexit
+	mov	si,offset zhalt
+	call	puts
+zexit:	mov	al,1
+	jmp	done
+; Common CBIOS services for hardware CALLN and software Z80 execution.
+service: cmp	al,0
 	jne	warmcall
 	mov	al,bootdisk
 	test	al,80h
@@ -122,7 +147,7 @@ trap:	sti
 	sub	al,80h
 	add	al,nfloppy
 bootnum:
-	jmp	done
+	ret
 warmcall:
 	cmp	al,1
 	jnz	status
@@ -132,44 +157,44 @@ warmcall:
 	xor	si,si
 	mov	cx,800h
 	rep	movsb
-	jmp	done
+	ret
 status:	cmp	al,2
 	jnz	conin
 	call	vidstat
-	jmps	done
+	ret
 conin:	cmp	al,3
 	jnz	conout
 	mov	rddrive,0ffh	; allow a media swap at the keyboard prompt
 	call	vidkey
-	jmps	done
+	ret
 conout:	cmp	al,4
 	jnz	settrk
 	call	vidput
-	jmps	done
+	ret
 settrk:	cmp	al,9
 	jne	trackcall
 	call	selectdisk
-	jmp	done
+	ret
 trackcall:
 	cmp	al,10
 	jnz	setsec
 	mov	track,cx
-	jmps	done
+	ret
 setsec:	cmp	al,11
 	jnz	setdma
 	mov	record,cx
-	jmps	done
+	ret
 setdma:	cmp	al,12
 	jnz	transfer
 	mov	dma,cx
-	jmps	done
+	ret
 transfer:
 	cmp	al,3eh
 	jne	checkdisk
 	mov	rddrive,0ffh	; keyboard input permits a floppy change
 	mov	es,bank
 	call	editline	; DS=CS, ES:DX guest function 10 buffer
-	jmps	done
+	ret
 checkdisk:
 	cmp	al,40h
 	jae	formatcall
@@ -178,12 +203,13 @@ checkdisk:
 	cmp	al,14
 	je	logical
 	mov	al,1		; unknown calls must not perform disk I/O
-	jmps	done
+	ret
 formatcall:
 	call	floppy
-	jmps	done
+	ret
 logical:
 	call	diskio
+	ret
 done:	pop	di
 	pop	si
 	pop	dx
@@ -681,6 +707,7 @@ rdaddr	dw	0
 request	db	0
 action	db	0
 retries	db	0
+zhalt	db	'Z80 halted.',0dh,0ah,0
 nocpu	db	0dh,0ah,'CP/M-80 requires a NEC V20/V30.',0dh,0ah,0
 nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
 rectrk	dw	32

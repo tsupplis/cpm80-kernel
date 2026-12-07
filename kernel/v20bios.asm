@@ -27,8 +27,8 @@
 
 ; Only the installed PC BDOS dispatches function 10 here. The archived
 ; image and the page-zero BDOS entry stay intact. DE is the caller buffer.
-linein:	mvi	a,3eh
-	call	native
+	db	'Z801'		; resident RUNZ80 interface, version 1
+zcall:	call	native		; 3Dh returns 1 for a hardware warm boot
 	ora	a
 	rz			; native editor accepted the line
 	dcr	a
@@ -40,6 +40,8 @@ linein:	mvi	a,3eh
 	xra	a
 	sta	ccpread
 	ret
+linein:	mvi	a,3eh
+	jmp	zcall
 ccpread: db	0
 
 cold:	lxi	h,linein

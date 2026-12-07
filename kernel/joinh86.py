@@ -10,7 +10,9 @@ def join(modules):
     spans = []
     output = []
     for name in modules:
-        start, end = LIMIT, 0
+        overlay = Path(name).name == "zcore.h86"
+        limit = LIMIT + 4096 if overlay else LIMIT
+        start, end = limit, 0
         for line in Path(name).read_bytes().splitlines():
             record = bytes.fromhex(line[1:].decode('ascii'))
             if len(record) != record[0] + 5 or sum(record) % 256:
@@ -27,7 +29,7 @@ def join(modules):
             output.append(line)
         else:
             raise ValueError(f'{name}: missing end record')
-        if not start < end <= LIMIT:
+        if not (LIMIT if overlay else 0) <= start < end <= limit:
             raise ValueError(f'{name}: invalid native range {start:04X}..{end:04X}')
         for lo, hi, other in spans:
             if start < hi and lo < end:

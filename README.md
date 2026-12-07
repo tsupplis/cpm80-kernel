@@ -55,6 +55,18 @@ native x86 mode. CP/M-80 then enters V20 8080 mode.
 
 The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
+### Z80 programs
+
+At the CCP prompt, `RUNZ80 B:MYPROG ARG` tries `b:myprog.zpm` and then
+`b:myprog.com`. An explicit extension selects that file. Ordinary COM
+commands still run in hardware 8080 mode.
+
+RUNZ80 needs 84 KiB of conventional RAM. The x86 interpreter and its
+registers occupy native memory outside the 64 KiB CP/M bank. The guest
+starts at 0100h, uses the installed 8080 BDOS and CBIOS, and retains the
+58.75 KiB TPA. Warm boot returns to the hardware CCP. Z80 port reads
+return FFh, writes are ignored, and hardware interrupts are not emulated.
+
 ### Command-line editing
 
 The V20 PC console uses the CP/M-86 EXP editing keys at the CCP prompt and
@@ -99,6 +111,7 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | `stat` | Original | CP/M 2.2 PL/M disk and file status utility |
 | `submit` | Original | CP/M 2.2 PL/M batch command processor with the DRI queue-drive fix |
 | `sysgen` | Original | CP/M 2.2 system-track installer |
+| `runz80` | — | 8080 launcher for the resident Z80 interpreter |
 | `ver80` | — | 8080 assembly utility reporting BDOS version, machine type, BDOS and BIOS addresses, and TPA size |
 | `xsub` | Original | CP/M 2.2 resident input extension for SUBMIT |
 
@@ -134,6 +147,7 @@ All guest writes go to disposable copies.
 python3 tests/cpmboot.py
 python3 tests/cpmboot.py --media
 python3 tests/cpmboot.py --dform
+python3 tests/runz80.py
 ```
 
 For interoperability tests, supply your own CP/M-86 system file. The

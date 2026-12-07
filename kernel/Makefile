@@ -33,7 +33,7 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com
 
 # Join the separately assembled absolute native modules for GENCMD.
 # Each H86 has its own end record and CP/M EOF padding.
-cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 joinh86.py
+cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 zcore.h86 joinh86.py
 	python3 joinh86.py $(filter %.h86,$^) > $@
 
 cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86: pcio.lib
@@ -46,6 +46,13 @@ bdos80.sym ccp80.sym:
 	@test -s $@ || $(MAC) $(basename $@)
 bdosusr.lib: bdos80.sym ccp80.sym bdosvars.awk
 	awk -f bdosvars.awk bdos80.sym ccp80.sym > $@
+
+zcore.h86: z80bios.lib pcio.lib map80.lib
+v20bios.sym: v20bios.hex
+	@test -s $@ || $(MAC) v20bios
+z80bios.lib: v20bios.sym
+	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="NATIVE") {print "bionative equ 0"$$(i-1)"h"; found++}} END {if(found!=1)exit 1}' $< > $@.tmp
+	mv $@.tmp $@
 
 cpm80.h86: pcdisks.lib
 
@@ -97,7 +104,7 @@ check: all bdosorg.bin
 	shasum -a 256 -c boot.sha
 
 clean:
-	$(RM) bdosusr.lib
+	$(RM) bdosusr.lib z80bios.lib
 	$(RM) ccp80.asm bdos80.asm ccp80.com bdos80.com v20bios.com
 	$(RM) cpm80.sys cpmboot.sys cpm80k.cmd cpmboot.cmd *.bin
 	$(RM) ccpimg.com bdos.com bdosorg.com *.hex *.prn *.sym *.h86 *.lst *.ref movcpm1.com

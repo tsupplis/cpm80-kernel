@@ -34,3 +34,4 @@ rom
 /disks.zip
 /disks.tmp.zip
 __pycache__/
+/kernel/z80bios.lib

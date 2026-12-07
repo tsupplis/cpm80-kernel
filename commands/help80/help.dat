@@ -836,6 +836,14 @@
 
        This command changes the current User Number to 3.
 
+  ///1RUNZ80
+
+  RUNZ80 [d:]program[.ZPM|.COM] [arguments]
+
+  Run a Z80 program with the CP/M-80 BDOS and current TPA. A bare
+  program name tries .ZPM first, then .COM on the same drive.
+  Requires the V20 CP/M-80 kernel and 84 KiB of conventional RAM.
+
   ///1VER80
 
   VER80
