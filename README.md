@@ -2,6 +2,8 @@
 
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
+Command-line editing with recall and EDIX, a full-screen text editor, make this venerable system easier to use every day, whether you’re correcting a command or revising a program.
+
 The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. In practices, CP/M-816 should run all the 8080 CP/M-2.2 applications too and it comes with its own runz80.cmd emullator. So the CP/M-80 boot is essentially a system integration and OS regression system.
 
 CP/M-80 reads and writes all the disk formats of CP/M-86 and can create floppies but rely on CP/M-86 to manage hard disks. A simplified hard drive maintenance tool will be added to CP/M-80 to have full autonomy.
@@ -110,6 +112,7 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | `dform` | — | Floppy formatter backported from [CP/M-86 dform](https://github.com/tsupplis/cpm86-kernel/tree/main/commands/dform), with boot-track installation and read-back verification |
 | `dump` | Original | CP/M 2.2 hexadecimal file dump |
 | `ed` | Original | CP/M 2.2 PL/M editor with its assembly move routine |
+| [`edix`](commands/edix/edix.plm) | — | Full-screen PL/M text editor. Run `EDIX filename`, Ctrl-S to save, Ctrl-Q to quit. Lines wrap at column 80. Up and Down move by display row, Home and End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) and Ctrl-V (paste). |
 | `help80` | — | CP/M 2.2 PL/M command help reader |
 | `help80.hlp` | — | Built from `help80/help.dat` with topics for the OS and development commands |
 | `hexcom` | — | Digital Research HEXCOM 3.0, assembled for CP/M-80 |
@@ -127,7 +130,7 @@ The CCP implements `DIR`, `ERA`, `REN`, `SAVE`, `TYPE`, and `USER` directly.
 
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including DDT80, `dform.com`, `runz80.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including EDIX, DDT80, `dform.com`, `runz80.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |

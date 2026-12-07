@@ -1,0 +1,94 @@
+"""Exercise the production COM on a disposable CP/M-80 boot disk."""
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from cpmboot import attach_roms, guest
+
+with tempfile.TemporaryDirectory() as work:
+    folder = Path(work)
+
+    def run(*args):
+        subprocess.run(args, cwd=folder, check=True, timeout=30)
+
+    twist = ROOT / 'tools/cpm86twist.py'
+    image = ROOT / 'cpm80-320.img'
+    shutil.copy(ROOT / 'diskdefs', folder)
+    run(sys.executable, twist, 'untwist', image, 'logical.img')
+    copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img']
+    run(*copy, '0:EDIX.COM', 'distributed.com')
+    assert (folder / 'distributed.com').read_bytes()[:(HERE / 'edix.com').stat().st_size] == (HERE / 'edix.com').read_bytes()
+    original = b'\tstart\r\n' + b'x'*138 + b'END\r\n'
+    original += b'line\r\n'*19 + b'ROW TWENTY THREE\r\n'
+    (folder / 'seed.txt').write_bytes(original + b'\x1a')
+    run(*copy, 'seed.txt', '0:EDIT.TXT')
+    (folder / 'clip.txt').write_bytes(b'first\r\nlast\r\n\x1a')
+    run(*copy, 'clip.txt', '0:CLIP.TXT')
+    run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
+    attach_roms(folder)
+    (folder / 'test.cfg').write_text((ROOT / 'cpm80.cfg').read_text() +
+                                     '\ndisk { drive=0 type="auto" file="boot.img" }\n')
+    with guest(folder) as console:
+        console.wait('A>', prompt=True)
+        console.command('edix edit.txt')
+        screen = console.wait('Ctrl-S save')
+        assert screen.splitlines()[2].startswith('x'*58 + 'END'), 'wrapped continuation'
+        assert screen.splitlines()[22].startswith('ROW TWENTY THREE'), '23rd text row'
+        assert 'EDIX  EDIT.TXT' in screen.splitlines()[23], 'combined status and help'
+        for key in ['Right', 'z', 'Return']:
+            console.send('key ' + key + '\nc 350000')
+        # Redraw is asynchronous. Wait for the complete second row.
+        console.wait('\nstart')
+        for key in ['Backspace', 'Down', 'End']:
+            console.send('key ' + key + '\nc 350000')
+        console.wait('END')
+        for key in ['Up', 'z', 'Down', 'q']:
+            console.send('key ' + key + '\nc 350000')
+        console.wait('ENDq')
+        console.send('key +Ctrl s -Ctrl')
+        assert 'EDIX  EDIT.TXT' in console.wait('Saved').splitlines()[23]
+        console.send('key +Ctrl q -Ctrl')
+        console.wait('A>', prompt=True)
+        console.command('edix clip.txt')
+        console.wait('Ctrl-B select')
+
+        def keys(*names):
+            for name in names:
+                console.send('key ' + name + '\nc 350000')
+
+        keys('Right', 'Right', 'Down', '+Ctrl b -Ctrl', 'Up', '+Ctrl c -Ctrl')
+        console.wait('Copied')
+        keys('Down', '+Ctrl b -Ctrl', 'Up', '+Ctrl x -Ctrl')
+        console.wait('Cut')
+        assert console.wait('fist').splitlines()[0].rstrip() == 'fist'
+        keys('+Ctrl v -Ctrl', '+Ctrl b -Ctrl', 'Up', 'z')
+        console.wait('fizst')
+        keys('+Ctrl b -Ctrl', 'Left', '+Ctrl v -Ctrl', '+Ctrl s -Ctrl')
+        console.wait('Saved')
+        keys('+Ctrl q -Ctrl')
+        console.wait('A>', prompt=True)
+    run(sys.executable, twist, 'untwist', 'boot.img', 'readback.img')
+    run(*copy[:-1], 'readback.img', '0:EDIT.TXT', 'actual.txt')
+    assert (folder / 'actual.txt').read_bytes().split(b'\x1a')[0] == original.replace(b'start', b'zstart').replace(b'x'*138, b'x'*61+b'z'+b'x'*77).replace(b'END', b'ENDq')
+    run(*copy[:-1], 'readback.img', '0:CLIP.TXT', 'clipout.txt')
+    assert (folder / 'clipout.txt').read_bytes().split(b'\x1a')[0] == b'first\r\nlast\r\n'
+    print('PASS EDIX V20 clipboard and disk readback')
+    print('PASS EDIX V20 open, navigate, edit, save and disk readback')
+
+# Inspect VT52 output while typing and then moving left. Every frame must
+# hide the cursor before painting and restore it at the insertion position.
+with tempfile.TemporaryDirectory() as work:
+    result = subprocess.run(['tnylpo', '-b', HERE / 'edix.com', 'test.txt'],
+                            cwd=work, input=b'a\x1bD\x11\x11', capture_output=True,
+                            timeout=10, check=True)
+    frames = result.stdout.split(b'\x1bm')
+    assert len(frames) == 6, 'four redraws and one cursor restore on exit'
+    for frame, x in zip(frames[:4], [0, 1, 0, 0]):
+        assert frame.startswith(b'\x1bn') and frame.endswith(b'\x1bY ' + bytes([32+x]))
+    assert frames[4] == b'\x1bn\x1bE', 'clear screen before restoring CCP cursor'
+    print('PASS EDIX cursor visibility and position across redraws')

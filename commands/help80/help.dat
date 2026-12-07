@@ -350,6 +350,23 @@
        A>ED TEST.DAT TEST2.DAT
        A>ED TEST.DAT B:TEST2.DAT
 
+  ///1EDIX
+
+  EDIX [drive:]filename opens or creates a text file. Use the arrow
+  keys to move, Return to split a line and Backspace to delete or join.
+  Ctrl-B starts a selection. Use the movement keys to highlight text,
+  or press Ctrl-B again to cancel. Ctrl-C copies, Ctrl-X cuts and
+  Ctrl-V pastes. Typing or pasting replaces highlighted text. The
+  clipboard shares memory with your file and lasts until EDIX exits.
+  EDIX shows 23 text rows. The last row shows the filename, an asterisk
+  for unsaved edits, and key hints or the latest message.
+  Long lines wrap at column 80. Up, Down, Page Up and Page Down move by
+  display rows. Home and End go to the ends of the file line. Screen
+  wrapping preserves the line breaks in the saved file.
+  Ctrl-S saves. Ctrl-Q quits; press it again to discard unsaved edits.
+  Text must fit in memory. EDIX reads LF or CR/LF and saves CP/M text.
+  Extensions BAK and $$$ are reserved for file replacement.
+
   ///1era
 
   Syntax:
