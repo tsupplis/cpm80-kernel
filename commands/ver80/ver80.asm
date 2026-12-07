@@ -15,19 +15,33 @@ bdos    equ     5
         cpi     3
         jc      known
         mvi     a,3             ; all other machine codes print '?'
-known:  add     a
+known:  ora     a
+        jnz     family
+; Both processors implement ADI. For 1+2 the 8080 parity flag is set
+; (03h has two set bits), while the Z80 overflow flag is clear.
+        lxi     d,m80
+        mvi     a,1
+        adi     2
+        jpe     named
+        lxi     d,z80
+        jmp     named
+family: dcr     a               ; remaining BDOS machine codes 1..3
+        add     a
         mov     e,a
         mvi     d,0
-        mov     a,l
-        ora     a               ; version zero denotes CP/M 1.0
-        jnz     vers
-        mvi     a,10h
-vers:   lxi     h,machs
+        push    h
+        lxi     h,machs
         dad     d
         mov     e,m
         inx     h
         mov     d,m
-        push    d               ; machine name printed after the version
+        pop     h
+named:  push    d
+        mov     a,l
+        ora     a               ; version zero denotes CP/M 1.0
+        jnz     vers
+        mvi     a,10h
+vers:
         lxi     d,major
         call    hexbyt
         lda     major+1
@@ -135,8 +149,9 @@ digit:  adi     '0'
         inx     d
         ret
 
-machs:  dw      m80,m86,m68,mother
-m80:    db      'MCS80/Z80$'
+machs:  dw      m86,m68,mother
+m80:    db      '8080$'
+z80:    db      'Z80$'
 m86:    db      'MCS86$'
 m68:    db      '68000/Z8000$'
 mother: db      '?$'

@@ -301,7 +301,7 @@ def check_media(folder, size, minimum_ram=False):
         rows = [row.rstrip() for row in screen.splitlines()]
         start = rows.index('CP/M BDOS Version (2.2)')
         assert rows[start:start+5] == [
-            'CP/M BDOS Version (2.2)', 'Machine (MCS80/Z80)',
+            'CP/M BDOS Version (2.2)', 'Machine (8080)',
             'BDOS Address (0xEC00)', 'BIOS Address (0xFA00)', 'TPA Size (58.7K)',
         ], screen
         console.command('help80 user')

@@ -21,6 +21,11 @@ match:  ldax    d
         inx     h
         dcr     b
         jnz     match
+        ; As in VER80, 1+2 sets even parity on the hardware 8080 and
+        ; clears overflow on the Z80. Check before touching the TPA loader.
+        mvi     a,1
+        adi     2
+        jpo     nested
         shld    enter+1
         lxi     d,0fff9h        ; original native gateway, seven bytes back
         dad     d
@@ -267,6 +272,8 @@ zero:   mov     m,a
         call    bdos
         inr     a
         ret
+nested: lxi     d,nestmsg
+        jmp     report
 foreign:lxi     d,wrong
         jmp     report
 lowram: lxi     d,ram
@@ -280,6 +287,7 @@ report: mvi     c,9
 sign:   db      'Z801'
 zpm:    db      'ZPM'
 com:    db      'COM'
+nestmsg: db     'RUNZ80 cannot be nested.$'
 wrong:  db      'RUNZ80 requires CP/M-80 for NEC V20 with Z80 support.$'
 ram:    db      'RUNZ80 requires 84 KiB RAM.$'
 syntax: db      'Usage: RUNZ80 [d:]program[.ZPM|.COM] [arguments]$'

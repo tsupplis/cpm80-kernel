@@ -44,10 +44,15 @@ def check(folder, ram, foreign):
         elif ram < 84:
             command('runz80 test', 'RUNZ80 requires 84 KiB RAM.')
         else:
+            for cmd in ('runz80 runz80.com', 'runz80 runz80.com missing'):
+                con.command(cmd)
+                screen = con.wait(cmd, prompt=True)
+                lines = [row.strip() for row in screen.splitlines()[:24] if row.strip()]
+                assert lines[-3:] == ['A>' + cmd, 'RUNZ80 cannot be nested.', 'A>'], screen
             command('runz80 a:test a:one.txt b:two.bin', 'Z80 base page OK')
-            command('runz80 test.com', 'BDOS Address (0xEC00)')
+            command('runz80 test.com', 'Machine (Z80)')
             command('runz80 pip proof.com=test.com', 'A>runz80 pip proof.com=test.com')
-            command('proof', 'TPA Size (58.7K)')
+            command('proof', 'Machine (8080)')
             command('runz80 missing', 'RUNZ80: program not found.')
     if not foreign and ram >= 84:
         run('python3', twist, 'untwist', 'os.img', 'result')

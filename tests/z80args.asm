@@ -28,6 +28,14 @@ conout: call    0
         lxi     d,ok
         mvi     c,9
         call    5
+        ; Turbo Pascal uses the six bytes below the public BDOS entry.
+        ; The next CCP lookup must work after this transient returns.
+        lhld    6
+        mvi     b,6
+serial: dcx     h
+        mvi     m,0a5h
+        dcr     b
+        jnz     serial
         ret                     ; exercise the supplied initial stack
 compare:ldax    d
         cmp     m

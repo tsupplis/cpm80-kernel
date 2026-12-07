@@ -6,7 +6,10 @@ includes CP/M-80 and its optional 8086 boot selector. **You supply CP/M-86
 from your own installation** for dedicated CP/M-86 or dual boot. Neither the floppy images nor `disks.zip` contains a CP/M-86 kernel.
 
 
-The historical baseline is an 8080 CCP and BDOS for CP/M 2.2. The standalone V20 system uses this CCP and the patched 8080 BDOS, with native IBM PC console and disk services.
+The CCP runs 8080 programs directly in the V20/V30’s hardware 8080 mode.
+For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt.
+The resident Z80 interpreter shares the installed CP/M 2.2 BDOS, PC console,
+disks and 58.75 KiB transient program area with 8080 programs.
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
@@ -57,9 +60,16 @@ The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 st
 
 ### Z80 programs
 
-At the CCP prompt, `RUNZ80 B:MYPROG ARG` tries `b:myprog.zpm` and then
-`b:myprog.com`. An explicit extension selects that file. Ordinary COM
-commands still run in hardware 8080 mode.
+```text
+RUNZ80 [d:]program[.ZPM|.COM] [arguments]
+```
+
+Use `.zpm` to distinguish a Z80 program from a `.com` with the same base name.
+At the CCP prompt, `RUNZ80 B:MYPROG ARG` tries `b:myprog.zpm` first and falls
+back to `b:myprog.com` if absent. An explicit extension, as in
+`RUNZ80 B:MYPROG.COM ARG`, selects only that file. Ordinary COM
+commands still run in hardware 8080 mode. `VER80` reports `Machine (8080)`;
+`RUNZ80 VER80` reports `Machine (Z80)`.
 
 RUNZ80 needs 84 KiB of conventional RAM. The x86 interpreter and its
 registers occupy native memory outside the 64 KiB CP/M bank. The guest
@@ -108,10 +118,10 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | `load` | Original | CP/M 2.2 Intel HEX to COM loader |
 | `movcpm` | Original | Builds the CPMOVE relocator component |
 | `pip` | Original | CP/M 2.2 PL/M file transfer utility with DRI fixes |
+| [`runz80`](commands/runz80/runz80.asm) | — | Runs a Z80 program with the resident interpreter. A bare name tries `.zpm` then `.com` on the selected drive. Pass guest arguments after the program name. Requires 84 KiB RAM. |
 | `stat` | Original | CP/M 2.2 PL/M disk and file status utility |
 | `submit` | Original | CP/M 2.2 PL/M batch command processor with the DRI queue-drive fix |
 | `sysgen` | Original | CP/M 2.2 system-track installer |
-| `runz80` | — | 8080 launcher for the resident Z80 interpreter |
 | `ver80` | — | 8080 assembly utility reporting BDOS version, machine type, BDOS and BIOS addresses, and TPA size |
 | `xsub` | Original | CP/M 2.2 resident input extension for SUBMIT |
 
@@ -119,7 +129,7 @@ The CCP implements `DIR`, `ERA`, `REN`, `SAVE`, `TYPE`, and `USER` directly.
 
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including DDT80, `dform.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
+`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including DDT80, `dform.com`, `runz80.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |
