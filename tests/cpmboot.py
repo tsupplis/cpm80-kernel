@@ -162,6 +162,12 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             command('dir')
             wait('CPM      SYS', prompt=True)
         if direct80:
+            # Fill the CCP buffer without Return. An extra key must be
+            # ignored, and deletion must free exactly one character.
+            for keyname in ['x'] * 125 + ['y', 'z', 'q', 'Backspace', 'b']:
+                send('key ' + keyname + '\nc 20000')
+            wait('xxxyb', at_cursor=True)
+            send('key +Ctrl u -Ctrl\nc 20000')
             command('edit80')
             wait('APP INPUT>', at_cursor=True)
             for name in ('a', '+Ctrl c -Ctrl', 'b', 'Return'):
@@ -220,8 +226,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                 wait('DR VOLUME INTERCHANGE OK', prompt=True)
         if format_floppy:
             command('dform c:')
-            wait('Usage: DFORM', prompt=True)
-            command('dform b:' if format_floppy == 320 else f'dform b: [{format_floppy}]')
+            wait('USAGE: DFORM drive: { [options] ... }', prompt=True)
+            command('dform b:' if format_floppy == 320 else f'dform b: [{format_floppy}] [v')
             wait(f'Erase {format_floppy}K floppy B: (Y/N)?')
             send('key n')
             wait('Cancelled.', prompt=True)

@@ -71,6 +71,8 @@ in applications that use BDOS function 10, including HELP80.
 | Ctrl-P | Toggle printer echo |
 | Ctrl-C at the CCP prompt | Discard the current command and warm boot immediately |
 
+The CCP prompt accepts up to 127 characters. At the limit, editing keys still work and Return submits the command.
+
 Recall keeps the last nonempty line, up to 127 characters, and respects
 each application's input buffer size. A blank line or Ctrl-U preserves
 the previous entry. Raw keyboard input keeps its VT52 and function-key

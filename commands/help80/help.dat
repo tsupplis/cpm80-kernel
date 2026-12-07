@@ -186,6 +186,7 @@
   DFORM B: [720]           Format and verify a 720K floppy.
   DFORM B: [1440]          Format and verify a 1440K floppy.
 
+  Combine options as [720V] or [720] [V. The closing ] is optional.
   Select drive A or B and the capacity of the drive and disk. Answer Y
   to erase the disk or N to cancel. Add Q to skip verification, for
   example [720Q]. Copy CPM.SYS to the formatted disk to make it bootable.

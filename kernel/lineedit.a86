@@ -302,7 +302,9 @@ ed_append:
 	mov	di,ed_buf[bp]
 	cmp	bl,es:[di]
 	jb	ed_again
-	jmp	ed_accept		; retain typed-at-end auto-accept convention
+	call	ccpcall			; a full command still waits for Return
+	je	ed_again
+	jmp	ed_accept		; preserve function 10 completion for applications
 ed_again:
 	jmp	ed_read
 

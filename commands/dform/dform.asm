@@ -6,12 +6,15 @@
 bdos	equ	5
 	jmp	start
 start:	lxi	sp,stack
+	lxi	d,banner
+	call	print
 	lxi	h,80h
 	mov	b,m
 	inx	h
 	call	space
 	jz	usage
 	mov	a,m
+	ani	5fh
 	sui	'A'
 	cpi	2
 	jnc	usage
@@ -22,7 +25,7 @@ start:	lxi	sp,stack
 	cpi	':'
 	jnz	usage
 	call	next
-	call	space
+group:	call	space
 	jz	parsed
 	mov	a,m
 	cpi	'['
@@ -51,13 +54,18 @@ capacity:
 digit:	ldax	d
 	cpi	'$'
 	jz	optend
+	mov	c,a
+	mov	a,b
+	ora	a
+	jz	usage
+	mov	a,c
 	cmp	m
 	jnz	usage
 	call	next
-	jz	usage
 	inx	d
 	jmp	digit
-flag:	cpi	'Q'
+flag:	ani	5fh
+	cpi	'Q'
 	jz	quick
 	cpi	'V'
 	jnz	usage
@@ -73,13 +81,16 @@ setopt:	mov	c,a
 	call	next
 optend:	mov	a,b
 	ora	a
-	jz	usage
+	jz	parsed
 	mov	a,m
+	cpi	' '
+	jz	group
+	cpi	9
+	jz	group
 	cpi	']'
 	jnz	option
 	call	next
-	call	space
-	jnz	usage
+	jmp	group
 
 ; Page zero points to WBOOT (BIOS base+3). The 17 standard 3-byte
 ; entries end at BIOS base+51, hence WBOOT+48. The four-byte signature
@@ -370,7 +381,15 @@ seclim:	ds	1
 marker:	ds	1
 capbit:	ds	1
 sig:	db	'DF32'
-help:	db	13,10,'Usage: DFORM A: or B: [320|720|1440, optional V or Q]',13,10,'$'
+banner: db	13,10,'CP/M-80 FLOPPY FORMATTER',13,10,'$'
+help:	db	'USAGE: DFORM drive: { [options] ... }',13,10,13,10
+	db	'  A: or B:  Target floppy drive (required)',13,10
+	db	'  320       Double-sided, 320K (default)',13,10
+	db	'  720/1440  Double-sided, 720K or 1440K',13,10
+	db	'  V         Verify after formatting (default)',13,10
+	db	'  Q         Quick format: skip verification',13,10
+	db	'  Combine options: [720V] or [720] [V; closing ] is optional.',13,10
+	db	'  Examples: DFORM A:[720V]   DFORM B: [V',13,10,'$'
 oldbios:db	13,10,'Selected floppy format requires a compatible BIOS.',13,10,'$'
 absent:	db	13,10,'Floppy drive not installed.',13,10,'$'
 confirm:db	13,10,'Erase $'
