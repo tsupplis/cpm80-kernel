@@ -2,7 +2,7 @@
 
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
-The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. In practices, CP/M-816 should run all the 8080 CP/M-2.2 applications too and it comes with its own runz80.cmd emullator. So the CP/M-80 is essentially a system integration and OS regression system.
+The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. In practices, CP/M-816 should run all the 8080 CP/M-2.2 applications too and it comes with its own runz80.cmd emullator. So the CP/M-80 boot is essentially a system integration and OS regression system.
 
 CP/M-80 reads and writes all the disk formats of CP/M-86 and can create floppies but rely on CP/M-86 to manage hard disks. A simplified hard drive maintenance tool will be added to CP/M-80 to have full autonomy.
 
