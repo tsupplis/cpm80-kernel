@@ -1,4 +1,4 @@
-# CP/M-80 2.2 for the IBM PC Complativle with a NEC V20/V30
+# CP/M-80 2.2 for the IBM PC Complatible with a NEC V20/V30
 
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
