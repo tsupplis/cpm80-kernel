@@ -776,6 +776,10 @@
   The SUBMIT command  lets you execute a group  (batch) of commands
   from a SUBmit file (a file with filetype of SUB).
 
+  SUBMIT creates $$$.SUB on the current drive. For example, from C>
+  SUBMIT B:BUILD reads B:BUILD.SUB and writes C:$$$.SUB. Commands
+  may change drives. The CCP and XSUB keep reading the queue on C:.
+
   ///2Subfile
 
   The SUB file can contain the following types of lines:

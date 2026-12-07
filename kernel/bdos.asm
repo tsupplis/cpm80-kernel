@@ -26,6 +26,7 @@ test	equ	off
 	else
 	org	$+0800h
 	endif
+pcport equ $ gt 0800h ; relocated standalone PC build
 ;	bios value defined at end of module
 ;
 ssize	equ	24		;24 level stack
@@ -116,6 +117,9 @@ diskf	equ	($-functab)/2	;disk funcs
 	dw	func32,func33,func34,func35
 	dw	func36,func37,func38,func39		;
 	dw	func40					;
+	if pcport
+	dw batchdrv,resetdrv ; PC batch drive query and CCP disk reset
+	endif
 nfuncs	equ	($-functab)/2
 ;
 ;
@@ -1920,10 +1924,23 @@ func12:
 	mvi a,dvers! jmp sta$ret ;lret = dvers (high = 00)
 ;	ret ;jmp goback
 ;
+	if pcport
+batchdrv:
+	; Return a zero-based drive. Stock 2.2 returns zero for function 41.
+	lda qdrive! dcr a! jm func25! jmp sta$ret
+func13:	mvi e,0 ; public reset always selects A
+resetdrv: ; private CCP reset selects the disk in E
+	else
 func13:
+	endif
 	;reset disk system - initialize to disk 0
 	lxi h,0! shld rodsk! shld dlog
-	xra a! sta curdsk ;note that usrcode remains unchanged
+	if pcport
+	mov a,e
+	else
+	xra a
+	endif
+	sta curdsk ;note that usrcode remains unchanged
 	lxi h,tbuff! shld dmaad ;dmaad = tbuff
         call setdata ;to data dma address
 	jmp select
@@ -2176,4 +2193,8 @@ dcnt:	ds	word	;directory counter 0,1,...,dirmax
 drec:	ds	word	;directory record 0,1,...,dirmax/4
 ;
 bios	equ	($ and 0ff00h)+100h	;next module
+	if pcport
+	ds qdrive-$ ; fail assembly if BDOS state overlaps the queue byte
+	db 0
+	endif
 	end

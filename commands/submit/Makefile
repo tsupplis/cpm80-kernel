@@ -45,7 +45,7 @@ submit.mod: submit.obj mcd80.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
-	@echo "cabb95bd501f6dc303fcf1e8d9ddc41eff5f29753a55c1e0471284b1ed834026  $(TOOLS)" | shasum -a 256 -c -
+	@echo "a51d2e612444b833d0a29ed7e58b7379145cea16f50df198320af103bb4ae31f  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

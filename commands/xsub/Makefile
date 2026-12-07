@@ -31,8 +31,8 @@ xsub.com: xsub1.spr xsub0.hex
 	$(HEXPAT) $< $@ < xsub0.hex
 
 check: all
-# SHA-256 of xsub.com in cpm22bin_unix.zip
-	@echo "24e47ace80e62adaa67598f5423349089c24e84eae93d0e13633af4f2b10ccd9  $(TOOLS)" | shasum -a 256 -c -
+# SHA-256 of the queue-drive-aware build
+	@echo "5ed69b278f1569358e50602fb10ebd622976c73198debbd488c6f2697acd42ff  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in

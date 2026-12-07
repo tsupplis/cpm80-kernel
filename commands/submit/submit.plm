@@ -262,6 +262,9 @@ makefile: procedure;
         return rbuff(rbp := rbp - 1);
         end getrbuff;
 
+    /* PC BDOS 41 returns the queue drive, or the current drive when idle.
+       Original CP/M 2.2 returns zero, preserving the A: convention. */
+    dfcb(0) = mon2(41,0) + 1;
     call delete(.dfcb);
     drec = 0; /* zero the next record to write */
     call make(.dfcb);

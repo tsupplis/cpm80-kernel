@@ -23,6 +23,7 @@ bdosl	equ	$+800h		;bdos location
 tran	equ	100h
 tranm	equ	$
 ccploc	equ	$
+pcport equ ccploc ne 0 ; relocated standalone PC build
 ;
 ;	********************************************************
 ;	*	Base of CCP contains the following code/data   *
@@ -118,7 +119,17 @@ prin0:	mov a,m! ora a! rz ;stop on 00
 		jmp prin0 ;for another character
 ;
 initialize:
+	if pcport
+	; A holds the login disk. A pending queue stays on its original drive.
+	mov e,a! lda qdrive! ora a! jnz qknown
+	mov a,e! inr a
+qknown: sta subfcb! dcr a! mov e,a! mvi c,42! call bdos
+	; Reset returns FF if the directory has a dollar file. readcom opens
+	; the exact name before executing anything.
+	mov e,a! lda subfcb! ana e! sta qdrive! mov a,e! ret
+	else
 	mvi c,initf! jmp bdos
+	endif
 ;
 select:
 	mov e,a! mvi c,self! jmp bdos
@@ -202,7 +213,9 @@ readcom:
 	lda submit! ora a! jz nosub
 		;scanning a submit file
 		;change drives to open and read the file
+		if not pcport
 		lda cdisk! ora a! mvi a,0! cnz select
+		endif
 		;have to open again in case xsub present
                 lxi d,subfcb! call open! jz nosub ;skip if no sub
 		lda subrc! dcr a ;read last record(s) first
@@ -217,7 +230,9 @@ readcom:
 			inx h! dcr m ;one less record
 			lxi d,subfcb! call close! jz nosub
 			;close went ok, return to original drive
+			if not pcport
 			lda cdisk! ora a! cnz select
+			endif
 			;print to the 00
 			lxi h,combuf! call prin0
 			call break$key! jz noread
@@ -264,9 +279,14 @@ del$sub:
 	;delete the submit file, and set submit flag to false
 	lxi h,submit! mov a,m! ora a! rz ;return if no sub file
 	mvi m,0 ;submit flag is set to false
+	if pcport
+	xra a! sta qdrive ; release the pinned drive before returning to the prompt
+	lxi d,subfcb! jmp delete
+	else
 	xra a! call select ;on drive a to erase file
 	lxi d,subfcb! call delete
 	lda cdisk! jmp select ;back to original drive
+	endif
 ;
 serialize:
 	;check serialization
@@ -435,6 +455,9 @@ ccpstart:
 	mov a,c! rar! rar! rar! rar! ani 0fh ;user code
 	mov e,a! call setuser ;user code selected
 	;initialize for this user, get $ flag
+        if pcport
+	pop b! push b! mov a,c! ani 0fh
+	endif
         call initialize ;0ffh in accum if $ file present
         sta submit ;submit flag set if $ file present
         pop b ;recall user code and disk number
@@ -810,6 +833,9 @@ endcom:	;end of intrinsic command
 ;
 ;
 ;	data areas
+	if pcport
+	ds	4	; XSUB uses the caller stack while checking for queued input
+	endif
 	ds	16	;8 level stack
 stack:
 ;

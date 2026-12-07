@@ -2,4 +2,5 @@
 ccpbase equ 0e400h
 dosbase equ ccpbase+0800h
 biobase equ dosbase+0e00h
+qdrive  equ biobase-1 ; resident batch drive: 0 idle, 1=A, 2=B, ...
 

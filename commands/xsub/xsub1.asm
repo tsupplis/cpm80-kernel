@@ -43,6 +43,10 @@ trapjmp:
 	jmp	trap
 	db	'xsub'
 start:
+	mvi	c,41	; PC queue drive, or A on stock CP/M 2.2
+	call	bdos
+	inr	a
+	sta	subfcb	; keep using this drive while XSUB is resident
 	lhld	wboot+1
 	shld	savboot
 	lxi	h,wstart

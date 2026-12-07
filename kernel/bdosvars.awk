@@ -11,6 +11,7 @@ BEGIN {
     bind["LISTCP"] = "listcpy"
 }
 {
+    sub(/\r$/, "")
     for (i = 2; i <= NF; i++) {
         if ($i in bind && (($i == "CMDRET") == (FILENAME == "ccp80.sym"))) {
             if (++seen[$i] != 1 || $(i-1) !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$/)
