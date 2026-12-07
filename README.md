@@ -1,15 +1,13 @@
-# CP/M-80 2.2 for the NEC V20
+# CP/M-80 2.2 for the IBM PC Complativle with a NEC V20/V30
 
-**This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30.**
-The OS floppies boot the standalone CP/M-80 kernel by default. The release
-includes CP/M-80 and its optional 8086 boot selector. **You supply CP/M-86
-from your own installation** for dedicated CP/M-86 or dual boot. Neither the floppy images nor `disks.zip` contains a CP/M-86 kernel.
+**This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
+The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-86 Exp](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy.
+
+CP/M-80 reads and writes all the disk formats of CP/M-86 and can create floppies but rely on CP/M-86 to manage hard disks. A simplified hard drive maintenance tool will be added to CP/M-80 to have full autonomy.
 
 The CCP runs 8080 programs directly in the V20/V30’s hardware 8080 mode.
-For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt.
-The resident Z80 interpreter shares the installed CP/M 2.2 BDOS, PC console,
-disks and 58.75 KiB transient program area with 8080 programs.
+For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A .ZPM extension can be used for removing ambiguity beetween Z80 and 8080 program. The resident Z80 interpreter shares the installed CP/M 2.2 BDOS, PC console, disks and 58.75 KiB transient program area with 8080 programs.
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
