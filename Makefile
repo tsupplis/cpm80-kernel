@@ -17,7 +17,7 @@ clean:
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
-OS_CMDS = asm80 ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80
+OS_CMDS = asm80 cls ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80
 
 .PHONY: media images dist test test-320 test-720 test-1440
 media: commands

@@ -35,6 +35,10 @@
 
   z       destination drive for .PRN file (A-P, X, Z)
 
+  ///1CLS
+
+  CLS clears the console screen and homes the cursor using ESC E.
+
   ///1cntrlchars
 
   Control Character                      Function

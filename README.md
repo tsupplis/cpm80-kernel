@@ -114,6 +114,7 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | `stat` | Original | CP/M 2.2 PL/M disk and file status utility |
 | `submit` | Original | CP/M 2.2 PL/M batch processor. The queue stays on the drive where you start the batch, including across drive changes and warm boots. |
 | `sysgen` | Original | CP/M 2.2 system-track installer |
+| `cls` | — | Clears the console screen and homes the cursor with ESC E |
 | `ver80` | — | 8080 assembly utility reporting BDOS version, machine type, BDOS and BIOS addresses, and TPA size |
 | `xsub` | Original | CP/M 2.2 resident input extension for SUBMIT |
 
