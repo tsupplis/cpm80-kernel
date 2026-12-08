@@ -14,7 +14,7 @@ For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
 <img src="./images/cpmboot.png" alt="Dual Boot CP/M-80 and CP/M-86" width="48%">
-<br><sub>CP/M-80 2.2 on the NEC V20 &nbsp;·&nbsp; Microsoft BASIC-80</sub>
+<br><sub>CP/M-80 2.2 on the NEC V20 &nbsp;·&nbsp; Dual Boot CP/M-80/86</sub>
 </p>
 <p align="center">
 <img src="./images/asm.png" alt="Digital Research MAC Assembler" width="48%">
