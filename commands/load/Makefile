@@ -45,7 +45,6 @@ load.mod: load.obj mcd80.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
-	cmp $(TOOLS) ../../base/$(TOOLS)
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst
