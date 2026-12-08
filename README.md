@@ -17,26 +17,16 @@ For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A
 <br><sub>CP/M-80 2.2 on the NEC V20 &nbsp;·&nbsp; Microsoft BASIC-80</sub>
 </p>
 
-## Build
-
-| Project | Description |
-| --- | --- |
-| [cpm86-crossdev](https://github.com/tsupplis/cpm86-crossdev) | Cross-development toolkit for building the kernel, commands and distribution |
-| [Intel tools](https://github.com/ogdenpm/intel80tools) | PL/M-80 3.1 compiler and ISIS tools for rebuilding the PL/M commands |
-| [pce-286](https://github.com/tsupplis/pce-286) | NEC V20 emulator for interactive boot and regression tests |
-
-The project builds from this checkout alone using the tools listed above. The top-level makefile delegates to `kernel/` and `commands/`. Each command has a self-contained makefile with `all`, `check` and `clean`. Outputs are written beside the sources.
-
-```sh
-make
-make check
-make -C commands/ed check
-make clean
-```
-
-The makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
+[Build instructions and regression checks](BUILD.md)
 
 [CP/M 2.2 patch notes](patches.md)
+
+## Memory requirements
+
+| Edition | Conventional RAM | Application memory | Per-process limit |
+| --- | --- | --- | --- |
+| CP/M-80 on V20/V30 | 80 KiB minimum | 58.75 KiB TPA | 58.75 KiB |
+| RUNZ80 | 84 KiB minimum | Same TPA | 58.75 KiB |
 
 ## Boot
 
@@ -56,7 +46,7 @@ With both kernels installed, the selector offers **1 for CP/M-80** and
 With neither installed it reports the missing files. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 
-The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The kernel requires at least 80 KiB of conventional memory. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
+The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
 ### Z80 programs
 
@@ -71,7 +61,7 @@ back to `b:myprog.com` if absent. An explicit extension, as in
 commands still run in hardware 8080 mode. `VER80` reports `Machine (8080)`;
 `RUNZ80 VER80` reports `Machine (Z80)`.
 
-RUNZ80 needs 84 KiB of conventional RAM. The x86 interpreter and its
+The x86 interpreter and its
 registers occupy native memory outside the 64 KiB CP/M bank. The guest
 starts at 0100h, uses the installed 8080 BDOS and CBIOS, and retains the
 58.75 KiB TPA. Warm boot returns to the hardware CCP. Z80 port reads
@@ -130,7 +120,7 @@ The CCP implements `DIR`, `ERA`, `REN`, `SAVE`, `TYPE`, and `USER` directly.
 
 ## Distribution and visual boot
 
-`make dist` creates `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including EDIX, DDT80, `dform.com`, `runz80.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
+The distribution is supplied as `disks.zip`. Each OS disk contains the standalone system as `cpm.sys`, the optional selector as `cpmboot.sys`, the command utilities including EDIX, DDT80, `dform.com`, `runz80.com`, `ver80.com`, and the CP/M 2.2 help reader. Run `HELP80` for the topic index or `HELP80 USER` for a command. Keep `help80.hlp` on the current drive. The development disk also carries `cpmboot.sys` as a spare selector. Its tools include ASM80, MAC80, RMAC80, LINK80, LIB80, the SID80 debugger (SID 1.4), the BASIC tools and runtime libraries, ED, PIP and SUBMIT. Both disks include ASM80 and Digital Research’s HEXCOM 3.0. At the CP/M prompt, `HEXCOM NAME` converts `name.hex` to `name.com`.
 
 | Capacity | OS disk (A) | Development disk (B) |
 | --- | --- | --- |
@@ -147,27 +137,6 @@ The floppy BIOS reads one side of a track at a time when there is room between t
 The OS and development floppies use CP/M-86 filesystem layouts. `DFORM B:` formats and verifies a 320 KiB disk. Use `DFORM B: [720]` or `DFORM B: [1440]` for matching 3½-inch media and drives. It accepts drives A and B only. The new disk has the boot sector and loader. Copy the intended system file to it as `cpm.sys` to make it bootable.
 
 CP/M-80 can read and write hard-disk data volumes shared with `cpm86-kernel`. To prepare a new hard disk, boot CP/M-86 and use its HDMAINT utility (`hdmaint.cmd`) to create and initialize the volume. CP/M-80 supports Digital Research partitions (MBR type DBh) with a CP/M-86 disk label, up to 8 MiB per volume. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. The interchange test boots from floppy and uses the hard disk as a data volume.
-
-## Verification
-
-Run these checks after `make images`. They use the included media tools,
-disk definitions and PCE config, and the same ROMs as the visual launcher.
-All guest writes go to disposable copies.
-
-```sh
-python3 tests/cpmboot.py
-python3 tests/cpmboot.py --media
-python3 tests/cpmboot.py --dform
-python3 commands/runz80/test/runz80.py
-```
-
-For interoperability tests, supply your own CP/M-86 system file. The
-hard-disk test also uses your CP/M-86 pip.cmd and an existing DR hard-disk image.
-
-```sh
-python3 tests/cpmboot.py --cpm86 "$CPM86_SYS"
-python3 tests/cpmboot.py --hard "$CPM86_HD_IMAGE" --cpm86 "$CPM86_SYS" --pip86 "$CPM86_PIP"
-```
 
 ## IBM PC and V20 adaptation
 
