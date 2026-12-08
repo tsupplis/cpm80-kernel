@@ -264,7 +264,8 @@ end namecopy;
 /*
  * Read sequential 128-byte records into the gap. A pending CR spans record
  * boundaries so CR/LF becomes one LF and a standalone CR is preserved.
- * Ctrl-Z ends text. NUL, an I/O failure, or exhausted space rejects a load.
+ * Ctrl-Z ends text. A short host text file can have zero padding in its
+ * last disk record. Embedded NULs, I/O errors and exhausted space fail.
  */
 loadfile: procedure byte;
     declare (r, j, c, cr) byte;
@@ -276,7 +277,15 @@ loadfile: procedure byte;
         do j = 0 to 127;
             c = dma(j);
             if c = 26 then go to loaded;
-            if c = 0 then return 0;
+            if c = 0 then do;
+                /* Accept only a zero tail followed by physical EOF. */
+                do while j < 127;
+                    j = j + 1;
+                    if dma(j) <> 0 then return 0;
+                end;
+                if mon2(20, .active) <> 1 then return 0;
+                go to loaded;
+            end;
             if cr and c <> 10 then do;
                 if lo = hi then return 0;
                 memory(lo) = 13;

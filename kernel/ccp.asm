@@ -769,26 +769,51 @@ userfunc:
 		lxi d,comfcb+9! ldax d! cpi ' '! jnz comerr ;type ' '
 		push d! call setdisk! pop d! lxi h,comtype ;.com
 		call movename ;file type is set to .com
+		if pcport
+		xra a! sta loaduser
+		call openc! jnz foundcom
+		call getuser! ora a! jz userer ; already searched user zero
+		sta loaduser
+		call saveuser ; retain caller on a disk-error warm boot
+		mvi e,0! call setuser
+		call openc! jnz foundcom
+		call backuser! jmp userer
+foundcom:
+		else
 		call openc! jz userer
+		endif
 		;file opened properly, read it into memory
 		lxi h,tran ;transient program base
 		load0:	push h ;save dma address
 			xchg! call setdma
+			if pcport
+			call diskreadc! jnz load1
+			else
 			lxi d,comfcb! call diskread! jnz load1
+			endif
 			;sector loaded, set new dma address and compare
 			pop h! lxi d,128! dad d
+			if pcport
+			mov a,h! cpi tranm shr 8! jnc loaderr ; CCP starts on a page boundary
+			else
 			lxi d,tranm ;has the load overflowed?
 			mov a,l! sub e! mov a,h! sbb d! jnc loaderr
+			endif
 			jmp load0 ;for another sector
 			;
 		load1:	pop h! dcr a! jnz loaderr ;end file is 1
+			if pcport
+			call backuser
+			endif
 			call resetdisk ;back to original disk
 			call fillfcb0! lxi h,sdisk! push h
 			mov a,m! sta comfcb ;drive number set
 			mvi a,16! call fillfcb ;move entire fcb to memory
 			pop h! mov a,m! sta comfcb+16
 			xra a! sta comrec ;record number set to zero
+			if not pcport
 			lxi d,fcb! lxi h,comfcb! mvi b,33! call move0
+			endif
 			;move command line to buff
 			lxi h,combuf
 		bmove0:	mov a,m! ora a! jz bmove1! cpi ' '! jz bmove1
@@ -814,6 +839,9 @@ userfunc:
 			call resetdisk! jmp comerr
 			;
 		loaderr:;cannot load the program
+			if pcport
+			call backuser
+			endif
 			lxi b,loadmsg! call print
 			jmp retcom
 			loadmsg: db 'BAD LOAD',0
@@ -849,8 +877,17 @@ subrc:	ds	1	;record count filed
 subcr:	ds	1	;current record to read
 ;
 ;	command file control block
+	if pcport
+; The PC CCP builds both default argument FCBs directly in page zero.
+comfcb equ fcb
+comrec equ fcb+32
+loaduser: db 0 ; nonzero only during a fallback load
+backuser: lda loaduser! ora a! rz
+	mov e,a! jmp setuser
+	else
 comfcb:	ds	32	;fields filled in later
 comrec:	ds	1	;current record to read/write
+	endif
 dcnt:	ds	1	;disk directory count (used for error codes)
 cdisk:	ds	1	;current disk
 sdisk:	ds	1	;selected disk for current operation
