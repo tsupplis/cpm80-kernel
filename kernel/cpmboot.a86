@@ -14,19 +14,28 @@
 ; state must end before 0800h. The target may overwrite the original
 ; low-memory copy of this selector as soon as its first block is loaded.
 ;
-; Disk and file contract. The reader uses ROM drive 0, the retained boot
-; sector's geometry marker, and CP/M user zero. It reads a CMD-format
-; system file and leaves its disk bytes intact. Names set bits in present
-; (1=CPM80, 2=CPM86). A sole file boots immediately, both prompt for
-; 1 or 2, and neither prints a diagnostic and waits for reset.
+; Disk and file contract. The boot loader's DL selects the medium. For a
+; floppy (DL=0) the reader uses ROM drive 0, the retained boot sector's
+; geometry marker, and CP/M user zero. For a hard disk (DL bit 7) the
+; HDMAINT loader at 3000:0000h is still resident; its INT E0h BDOS opens
+; and reads the file sequentially from the DR partition, user zero. Both
+; read a CMD-format system file and leave its disk bytes intact. Names
+; set bits in present (1=CPM80, 2=CPM86). A sole file boots immediately,
+; both prompt for 1 or 2, and neither prints a diagnostic and waits for
+; reset. On a hard disk the image and this selector must both stay clear
+; of the loader's 3000h-33FFh paragraphs until the image is complete.
 ;
-; Handoff. go restores INT 1Eh, sets DS/ES from the CMD descriptors and
-; DL=0, then jumps to entryseg:2500h in x86 mode. The CP/M-80 kernel
-; owns the later V20 transition. SS:SP still belongs to the selector and
-; the target establishes its own stack. This path reads floppy media only.
+; Handoff. go restores INT 1Eh after a floppy load, sets DS/ES from the
+; CMD descriptors and passes the loader's DL through, then jumps to
+; entryseg:2500h in x86 mode. The CP/M-80 kernel owns the later V20
+; transition. SS:SP still belongs to the selector and the target
+; establishes its own stack.
 
 dirbuf	equ	0800h
 trkbuf	equ	2800h
+hdloader equ	3000h		; HDMAINT label and loader paragraph
+hdlimit	equ	3400h		; first paragraph above its runtime storage
+fcblen	equ	36		; CP/M random-access FCB
 
 	cseg
 	org	100h
@@ -35,6 +44,19 @@ start:	mov	ax,cs
 	mov	ds,ax
 	mov	ss,ax
 	mov	sp,100h
+	test	bootdl,80h
+	jz	fdprobe
+	mov	si,offset name80
+	call	hdopen
+	jnz	hdprobe86
+	inc	present
+hdprobe86:
+	mov	si,offset name86
+	call	hdopen
+	jnz	choose
+	add	present,2
+	jmp	choose
+fdprobe:
 	call	getgeom
 	call	setdpt
 	call	initdir
@@ -77,7 +99,10 @@ boot80:
 	mov	msgptr,offset msg80
 selected:
 	mov	entry,2500h
-	call	trysys
+	test	bootdl,80h
+	jz	fdload
+	jmp	hdload
+fdload:	call	trysys
 	mov	si,offset missing
 	jmp	fatal
 
@@ -153,6 +178,79 @@ shortfile:
 	jmp	badcmd
 complete:
 	jmp	go
+
+; Hard disk: read 128-byte records through the resident loader's BDOS
+; into the block buffer, then copy at most the remaining CMD paragraphs.
+hdload:	mov	si,nameptr
+	call	hdopen
+	jz	hdfound
+	mov	si,offset missing
+	jmp	fatal
+hdfound:
+	mov	si,msgptr
+	call	puts
+	mov	cl,33h		; set DMA segment
+	mov	dx,ds
+	int	0e0h
+	mov	cl,1ah		; set DMA offset
+	mov	dx,trkbuf
+	mov	blkaddr,dx
+	int	0e0h
+	call	hdread
+	jnz	shortfile
+	call	gethdr
+hdnext:	cmp	needed,0
+	je	complete
+	call	hdread
+	jnz	shortfile
+	mov	ax,8
+	cmp	ax,needed
+	jbe	hdcopy
+	mov	ax,needed
+hdcopy:	sub	needed,ax
+	mov	es,loadseg
+	add	loadseg,ax
+	mov	cl,4
+	shl	ax,cl
+	mov	cx,ax
+	mov	si,trkbuf
+	xor	di,di
+	cld
+	rep	movsb
+	dec	hddots
+	jnz	hdnext
+	mov	hddots,128	; one dot per 16K, as for floppy extents
+	mov	al,'.'
+	call	putc
+	jmps	hdnext
+
+; Open the 12-byte drive/name at SI in a clean FCB. ZF is set if found.
+hdopen:	push	ds
+	pop	es
+	mov	di,offset fcb
+	mov	cx,12
+	cld
+	rep	movsb
+	xor	al,al
+	mov	cx,fcblen-12
+	rep	stosb
+	mov	cl,0fh
+	mov	dx,offset fcb
+	int	0e0h
+	inc	al		; 0FFh means not found
+	jz	hdabsent
+	xor	al,al
+	ret
+hdabsent:
+	or	al,0ffh
+	ret
+
+; Read the next record to the DMA address. ZF is set on success.
+hdread:	mov	cl,14h
+	mov	dx,offset fcb
+	int	0e0h
+	or	al,al
+	ret
 
 ; Compare names in user zero, ignoring the CP/M file attribute bits.
 initdir:
@@ -363,6 +461,10 @@ hdrend:	mov	needed,dx
 	add	ax,dx
 	jc	badcmd
 	mov	dx,cs
+	test	bootdl,80h
+	jz	cmdlimit
+	mov	dx,hdloader	; the loader's BDOS reads until the end
+cmdlimit:
 	cmp	ax,dx
 	jbe	cmdok
 badcmd:
@@ -407,11 +509,13 @@ putsloop:
 
 ; Start the program: segments to the data segment, far jump to entry.
 go:
+	test	bootdl,80h
+	jnz	godata
 	call	restoredpt
+godata:	mov	dl,bootdl
 	mov	ax,datseg
 	mov	ds,ax
 	mov	es,ax
-	mov	dl,0
 	jmpf	cs:dword ptr entry
 
 ; Read allocation block AX into the block buffer. Reading individual sectors
@@ -510,6 +614,11 @@ remaining dw	0
 oldtable dw	0,0			; saved INT 1Eh far pointer
 disktable db	0,0,0,0,0,0,0,0,0,0,0		; private BIOS diskette parameters
 tries	db	0
+bootdl	db	0			; loader's DL: 0 floppy, 80h hard disk
+hddots	db	128			; records until the next progress dot
+fcb	db	0,'           ',0,0,0,0	; hard-disk BDOS file control block
+	db	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	db	0,0,0,0
 
 msgread	db	0dh,0ah,0ah
 	db	'*** Error while reading System File ***',0dh,0ah
@@ -522,18 +631,28 @@ msg80	db	0dh,0ah,'Loading CPM80.SYS',0dh,0ah,0
 msg86	db	0dh,0ah,'Loading CPM86.SYS',0dh,0ah,0
 missing	db	0dh,0ah,'Missing CPM80.SYS and CPM86.SYS',0dh,0ah,0
 badimage db	0dh,0ah,'Invalid system image',0dh,0ah,0
+nomem	db	0dh,0ah,'Not enough memory to boot from hard disk',0dh,0ah,0
 resident_end equ offset $
 
 ; The boot-track loader enters CPM.SYS at 2500h. Move the reader up to
 ; the same reserved 16 KiB window before a kernel reuses our load segment.
+; A hard-disk loader stays in use, so the window must lie above it.
 	org	2500h
 menustart:
 	push	cs
 	pop	ds
+	mov	bootdl,dl
 	int	12h
 	sub	ax,16
 	mov	cl,6
 	shl	ax,cl
+	test	dl,80h
+	jz	relocate
+	cmp	ax,hdlimit
+	jae	relocate
+	mov	si,offset nomem
+	jmp	fatal
+relocate:
 	mov	es,ax
 	mov	si,100h
 	mov	di,si
