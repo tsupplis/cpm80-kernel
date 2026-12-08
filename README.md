@@ -158,7 +158,7 @@ All guest writes go to disposable copies.
 python3 tests/cpmboot.py
 python3 tests/cpmboot.py --media
 python3 tests/cpmboot.py --dform
-python3 tests/runz80.py
+python3 commands/runz80/test/runz80.py
 ```
 
 For interoperability tests, supply your own CP/M-86 system file. The

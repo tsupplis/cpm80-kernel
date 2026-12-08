@@ -33,8 +33,8 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com
 
 # Join the separately assembled absolute native modules for GENCMD.
 # Each H86 has its own end record and CP/M EOF padding.
-cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 zcore.h86 joinh86.py
-	python3 joinh86.py $(filter %.h86,$^) > $@
+cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 zcore.h86 ../tools/build_kernel_hex.py
+	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
 
 cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86: pcio.lib
 pcvideo.h86 lineedit.h86 v20bios.hex: bdosusr.lib
@@ -44,8 +44,8 @@ bdos80.sym: bdos80.hex
 ccp80.sym: ccp80.hex
 bdos80.sym ccp80.sym:
 	@test -s $@ || $(MAC) $(basename $@)
-bdosusr.lib: bdos80.sym ccp80.sym bdosvars.awk
-	awk -f bdosvars.awk bdos80.sym ccp80.sym > $@
+bdosusr.lib: bdos80.sym ccp80.sym ../tools/build_bdos_bindings.awk
+	awk -f ../tools/build_bdos_bindings.awk bdos80.sym ccp80.sym > $@
 
 zcore.h86: z80bios.lib pcio.lib map80.lib
 v20bios.sym: v20bios.hex

@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from cpmboot import attach_roms, guest
@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as work:
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=30)
 
-    twist = ROOT / 'tools/cpm86twist.py'
+    twist = ROOT / 'tools/pack_floppy_order.py'
     image = ROOT / 'cpm80-320.img'
     shutil.copy(ROOT / 'diskdefs', folder)
     run(sys.executable, twist, 'untwist', image, 'logical.img')

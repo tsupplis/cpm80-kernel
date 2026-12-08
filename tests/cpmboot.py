@@ -89,7 +89,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
     (folder / 'diskdefs').write_bytes((ROOT / 'diskdefs').read_bytes())
-    run(sys.executable, ROOT / 'tools/mk320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
+    run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
     files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
              'CPM80.SYS': system80 or KERNEL / 'cpm80.sys', 'CPM86.SYS': cpm86}
@@ -126,7 +126,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('psi', '-n', str(format_floppy), '-F', '165', '-o', 'target.psi')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
-    run(sys.executable, ROOT / 'tools/cpm86twist.py', 'twist', 'logical.img', 'boot.img')
+    run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
     cfg = (ROOT / 'cpm80.cfg').read_text()
     attach_roms(folder)
     if format_floppy:
@@ -237,7 +237,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             send('key y')
             wait('Format complete. Verified.', prompt=True, timeout=180)
     if direct80:
-        run(sys.executable, ROOT / 'tools/cpm86twist.py', 'untwist', 'boot.img', 'result.img')
+        run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'untwist', 'boot.img', 'result.img')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:COPY.COM', 'copy.com')
         assert (folder / 'copy.com').read_bytes() == probe, 'SAVE payload differs'
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:VIDEO.COM', 'guest.com')
@@ -342,7 +342,7 @@ def check_media(folder, size, minimum_ram=False):
     data = folder / f'cpm80-{size}.img'
     if size == 320:
         logical = folder / 'logical.img'
-        subprocess.run([sys.executable, root / 'tools/cpm86twist.py', 'untwist', data, logical], check=True)
+        subprocess.run([sys.executable, root / 'tools/pack_floppy_order.py', 'untwist', data, logical], check=True)
         data = logical
     subprocess.run(['cpmcp', '-T', 'raw', '-f', f'cpm86-{size}', data, '0:MEDTEST.COM', 'medtest.com'],
                    cwd=folder, check=True)

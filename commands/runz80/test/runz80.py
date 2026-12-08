@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import tempfile
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tests'))
 from cpmboot import ROOT, attach_roms, guest
 
 
@@ -14,9 +16,9 @@ def check(folder, ram, foreign):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
     shutil.copyfile(ROOT / 'diskdefs', folder / 'diskdefs')
     attach_roms(folder)
-    twist = ROOT / 'tools/cpm86twist.py'
+    twist = ROOT / 'tools/pack_floppy_order.py'
     run('python3', twist, 'untwist', ROOT / 'cpm80-320.img', 'logical')
-    shutil.copyfile(ROOT / 'tests/z80args.asm', folder / 'z80args.asm')
+    shutil.copyfile(ROOT / 'commands/runz80/test/z80args.asm', folder / 'z80args.asm')
     run('tnylpo', '-n', ROOT / 'commands/asm80/asm80.com', 'z80args')
     run('pcdev_hexcom', 'z80args')
     run('cpmcp', '-f', 'cpm86-320', 'logical', 'z80args.com', '0:test.zpm')

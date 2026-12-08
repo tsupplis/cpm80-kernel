@@ -50,4 +50,4 @@ clean:
 
 check: all
 	$(MAKE) -C ../.. cpm80-320.img
-	python3 check.py
+	python3 test/check.py

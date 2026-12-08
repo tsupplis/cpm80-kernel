@@ -9,8 +9,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from cpm86twist import convert
-from mk320 import create_image
+from pack_floppy_order import convert
+from pack_floppy_320 import create_image
 
 
 def build(args):

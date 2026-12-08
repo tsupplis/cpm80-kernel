@@ -6,7 +6,7 @@ import sys
 
 
 def main(commands):
-    folder = Path(__file__).resolve().parents[1] / 'commands/help80'
+    folder = Path(__file__).resolve().parents[3] / 'commands/help80'
     for command in commands:
         result = subprocess.run(['tnylpo', '-n', 'help80.com', command, '[nopage]'],
                                 cwd=folder, input='\n', capture_output=True, text=True,
