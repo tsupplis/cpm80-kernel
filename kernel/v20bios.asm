@@ -27,7 +27,7 @@
 
 ; Only the installed PC BDOS dispatches function 10 here. The archived
 ; image and the page-zero BDOS entry stay intact. DE is the caller buffer.
-	db	'Z801'		; resident RUNZ80 interface, version 1
+	db	'Z802'		; resident RUNZ80 interface, version 2 (CCP at E200h)
 zcall:	call	native		; 3Dh returns 1 for a hardware warm boot
 	ora	a
 	rz			; native editor accepted the line
@@ -137,12 +137,12 @@ dph:	dw	0,0,0,0,dirbuf,flpdpb,checkv,allocv
 	dw	0,0,0,0,dirbuf,flpdpb+30,checkv+128,allocv+90
 	dw	0,0,0,0,dirbuf,flpdpb+45,checkv+192,allocv+135
 hddph:	dw	0,0,0,0,dirbuf,hddpb,0,hdalv
-	dw	0,0,0,0,dirbuf,hddpb+15,0,hdalv+256
+	dw	0,0,0,0,dirbuf,hddpb+15,0,hdalv+512
 dirbuf:	ds	128
 checkv:	ds	256	; four removable disks, max 256 directory entries each
 allocv:	ds	180	; four vectors for up to 355 blocks each
 flpdpb:	ds	60	; one 15-byte DPB per floppy, directly before hddpb
 hddpb:	ds	30
-hdalv:	ds	512
+hdalv:	ds	1024	; two vectors for up to 4096 blocks each; ends at FFFFh
 	end
 

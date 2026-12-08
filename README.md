@@ -9,7 +9,7 @@ The OS floppies boot the standalone CP/M-80 kernel by default. The release inclu
 CP/M-80 reads and writes all the disk formats of CP/M-86 and can create floppies but rely on CP/M-86 to manage hard disks. A simplified hard drive maintenance tool will be added to CP/M-80 to have full autonomy.
 
 The CCP runs 8080 programs directly in the V20/V30’s hardware 8080 mode.
-For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A .ZPM extension can be used for removing ambiguity beetween Z80 and 8080 program. The resident Z80 interpreter shares the installed CP/M 2.2 BDOS, PC console, disks and 58.75 KiB transient program area with 8080 programs.
+For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A .ZPM extension can be used for removing ambiguity beetween Z80 and 8080 program. The resident Z80 interpreter shares the installed CP/M 2.2 BDOS, PC console, disks and 58.25 KiB transient program area with 8080 programs.
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
@@ -25,8 +25,8 @@ For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A
 
 | Edition | Conventional RAM | Application memory | Per-process limit |
 | --- | --- | --- | --- |
-| CP/M-80 on V20/V30 | 80 KiB minimum | 58.75 KiB TPA | 58.75 KiB |
-| RUNZ80 | 84 KiB minimum | Same TPA | 58.75 KiB |
+| CP/M-80 on V20/V30 | 80 KiB minimum | 58.25 KiB TPA | 58.25 KiB |
+| RUNZ80 | 84 KiB minimum | Same TPA | 58.25 KiB |
 
 ## Boot
 
@@ -64,7 +64,7 @@ commands still run in hardware 8080 mode. `VER80` reports `Machine (8080)`;
 The x86 interpreter and its
 registers occupy native memory outside the 64 KiB CP/M bank. The guest
 starts at 0100h, uses the installed 8080 BDOS and CBIOS, and retains the
-58.75 KiB TPA. Warm boot returns to the hardware CCP. Z80 port reads
+58.25 KiB TPA. Warm boot returns to the hardware CCP. Z80 port reads
 return FFh, writes are ignored, and hardware interrupts are not emulated.
 
 ### Command-line editing
@@ -136,7 +136,7 @@ The floppy BIOS reads one side of a track at a time when there is room between t
 
 The OS and development floppies use CP/M-86 filesystem layouts. `DFORM B:` formats and verifies a 320 KiB disk. Use `DFORM B: [720]` or `DFORM B: [1440]` for matching 3½-inch media and drives. It accepts drives A and B only. The new disk has the boot sector and loader. Copy the intended system file to it as `cpm.sys` to make it bootable.
 
-CP/M-80 can read and write hard-disk data volumes shared with `cpm86-kernel`. To prepare a new hard disk, boot CP/M-86 and use its HDMAINT utility (`hdmaint.cmd`) to create and initialize the volume. CP/M-80 supports Digital Research partitions (MBR type DBh) with a CP/M-86 disk label, up to 8 MiB per volume. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. The interchange test boots from floppy and uses the hard disk as a data volume.
+CP/M-80 can read and write hard-disk data volumes shared with `cpm86-kernel`. To prepare a new hard disk, boot CP/M-86 and use its HDMAINT utility (`hdmaint.cmd`) to create and initialize the volume. CP/M-80 supports Digital Research partitions (MBR type DBh) with a CP/M-86 disk label on up to two hard drives. Each volume can be up to 31.5 MiB, matching the maintained HDMAINT large volumes with 8 KiB blocks. Its BDOS carries a 24-bit record address for this; individual files keep the CP/M 2.2 limit of 8 MiB. Fixed drives follow the configured floppy drives, so with A and B floppies the first hard disk is C. To boot CP/M-80 from a hard disk, copy `cpmboot.sys` to it as `cpm.sys` with `cpm80.sys` beside it; the selector reads them through the HDMAINT loader and CP/M-80 starts on that drive. The interchange test boots from floppy and uses the hard disk as a data volume.
 
 ## IBM PC and V20 adaptation
 

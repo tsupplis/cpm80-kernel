@@ -1,13 +1,13 @@
 ; RUNZ80.COM -- launch a Z80 transient in the existing CP/M bank.
-; V1 ABI: WBOOT+55 holds Z801 followed by a callable service entry.
+; V2 ABI: WBOOT+55 holds Z802 followed by a callable service entry.
 ; WBOOT+52 is the existing native BIOS gateway. Only use either entry
 ; after verifying the signature. All foreign-system paths execute 8080.
         org     100h
 bdos    equ     5
 fcb     equ     5ch
 tail    equ     80h
-; In this ABI the CCP slot starts at E400h. Warm boot restores it.
-work    equ     0e400h          ; 36-byte program FCB
+; In this ABI the CCP slot starts at E200h and BDOS at EA00h. Warm boot restores it.
+work    equ     0e200h          ; 36-byte program FCB
 pump    equ     work+40         ; loader survives replacement of 0100h
 start:  lhld    1
         lxi     d,55
@@ -114,7 +114,7 @@ copy:   mov     a,m
         jmp     pump
 ; Read records below the CCP, with the original CCP's load ceiling.
 ; A short diagnostic and warm boot also cover a failed or empty image.
-reader: lxi     sp,0ec00h
+reader: lxi     sp,0ea00h
         lxi     h,100h
 rdloop: push    h
         xchg
@@ -129,7 +129,7 @@ rdloop: push    h
         lxi     d,128
         dad     d
         mov     a,h
-        cpi     0e4h
+        cpi     0e2h
         jc      pump+rdloop-reader
 badload:lxi     d,pump+badmsg-reader
         mvi     c,9
@@ -284,7 +284,7 @@ nofile: lxi     d,absent
 report: mvi     c,9
         call    bdos
         jmp     0
-sign:   db      'Z801'
+sign:   db      'Z802'
 zpm:    db      'ZPM'
 com:    db      'COM'
 nestmsg: db     'RUNZ80 cannot be nested.$'

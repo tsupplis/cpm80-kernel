@@ -293,16 +293,16 @@ def check_media(folder, size, minimum_ram=False):
             console.send('key ' + key + '\nc 20000')
         console.wait('A>ver80', at_cursor=True)
         console.send('key Return')
-        console.wait('TPA Size (58.7K)', prompt=True)
+        console.wait('TPA Size (58.2K)', prompt=True)
         console.send('key Up')
         console.wait('A>ver80', at_cursor=True)
         console.send('key Return')
-        screen = console.wait('TPA Size (58.7K)', prompt=True)
+        screen = console.wait('TPA Size (58.2K)', prompt=True)
         rows = [row.rstrip() for row in screen.splitlines()]
         start = rows.index('CP/M BDOS Version (2.2)')
         assert rows[start:start+5] == [
             'CP/M BDOS Version (2.2)', 'Machine (8080)',
-            'BDOS Address (0xEC00)', 'BIOS Address (0xFA00)', 'TPA Size (58.7K)',
+            'BDOS Address (0xEA00)', 'BIOS Address (0xF800)', 'TPA Size (58.2K)',
         ], screen
         console.command('help80 user')
         console.wait('The USER command sets the current user number.')

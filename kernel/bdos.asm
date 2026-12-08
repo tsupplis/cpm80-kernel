@@ -642,11 +642,38 @@ seekdir:
 	lhld dcnt ;directory counter to HL
 	mvi c,dskshf! call hlrotr ;value to HL
 	shld arecord! shld drec ;ready for seek
+	if pcport
+	xra a! sta arechi ;directory records are below 65536
+	endif
 	;  jmp seek				;
 	;ret
 ;
 ;
 seek:
+	if pcport
+	;seek the track given by arechi:arecord (actual record)
+	;divide the 24-bit record by sectpt (below 256 on these
+	;drives): DE = track quotient, A = sector remainder.
+	;arechi < sectpt, so the quotient fits in 16 bits.
+	lhld arecord! xchg ;DE = low dividend
+	lda sectpt! mov c,a
+	lda arechi ;remainder starts as the high byte
+	mvi b,16
+	hseek0:
+		xchg! dad h! xchg ;next dividend bit to carry
+		ral! jc hseek1 ;remainder overflowed 8 bits
+		cmp c! jc hseek2 ;skip if remainder < sectpt
+	hseek1:	sub c! inr e ;quotient bit
+	hseek2:	dcr b! jnz hseek0
+	lhld offset! dad d ;HL = track+offset
+	push psw ;sector
+	mov b,h! mov c,l! call settrkf ;track set up
+	pop psw! mov c,a! mvi b,0 ;BC = sector#
+	lhld tranv! xchg ;BC=sector#, DE=.tran
+	call sectran ;HL = tran(sector)
+	mov c,l! mov b,h ;BC = tran(sector)
+	jmp setsecf ;sector selected
+	else
 	;seek the track given by arecord (actual record)
 	;local equates for registers
 	arech  equ b! arecl  equ c ;arecord = BC
@@ -700,6 +727,7 @@ seek:
 	call sectran ;HL = tran(sector)
 	mov c,l! mov b,h ;BC = tran(sector)
 	jmp setsecf ;sector selected
+	endif
 	;ret
 ;
 ;	file control block (fcb) constants
@@ -785,11 +813,23 @@ allocated:
 ;
 atran:
 	;compute actual record address, assuming index called
+	if pcport
+	;bits shifted out of HL form arechi, the record's high byte
+	lda blkshf! mov b,a ;shift count to reg B
+	mvi c,0
+	lhld arecord
+	hatran0:
+		dad h! mov a,c! ral! mov c,a
+		dcr b! jnz hatran0 ;shl(arecord,blkshf)
+		shld arecord1		;save shifted block #  
+	mov a,c! sta arechi
+	else
 	lda blkshf ;shift count to reg A
 	lhld arecord
 	atran0:
 		dad h! dcr a! jnz atran0 ;shl(arecord,blkshf)
 		shld arecord1		;save shifted block #  
+	endif
 	lda blkmsk! mov c,a ;mask value to C
 	lda vrecord! ana c ;masked value in A
 	ora l! mov l,a ;to HL
@@ -2186,6 +2226,9 @@ extval:	ds	byte	;extent number and extmsk
 vrecord:ds	word	;current virtual record
 arecord:ds	word	;current actual record
 arecord1:	ds	word	;current actual block# * blkmsk
+	if pcport
+arechi:	ds	byte	;high byte of arecord
+	endif
 ;
 ;	local variables for directory access
 dptr:	ds	byte	;directory pointer 0,1,2,3

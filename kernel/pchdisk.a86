@@ -122,8 +122,8 @@ badlabel:
 	jmp	reject
 capacity:
 	; OFF counts absolute physical tracks up to the first data cylinder.
-	; 8080 BDOS uses 16-bit record numbers; bound DSM and block size
-	; before exposing the DPB. Each local ALV has room for 2048 blocks.
+	; BDOS carries a 24-bit record; translate checks it in 32 bits.
+	; Each local ALV has room for 4096 blocks of up to 8 KiB.
 	mov	ax,firstc
 	inc	ax
 	mov	bl,nheads
@@ -134,12 +134,12 @@ capacity:
 	cmp	ax,word ptr labelbuf+offtrk
 	jne	badlabel
 	mov	ax,word ptr labelbuf+dsm
-	cmp	ax,2047
+	cmp	ax,4095
 	ja	badlabel
 	mov	cl,byte ptr labelbuf+bshift
 	cmp	cl,4
 	jb	badlabel
-	cmp	cl,5
+	cmp	cl,6
 	ja	badlabel
 	mov	bx,1
 	shl	bx,cl
@@ -147,6 +147,7 @@ capacity:
 	cmp	bl,byte ptr labelbuf+blmask
 	jne	badlabel
 	; EXM for 16 narrow allocation entries or eight wide entries.
+	; HDMAINT, like CDOS, uses EXM=1 (four wide entries) for 8 KiB.
 	mov	dl,bl
 	shr	dl,1
 	shr	dl,1
@@ -154,17 +155,20 @@ capacity:
 	cmp	ax,256
 	jb	extmask
 	shr	dl,1
+	cmp	cl,6
+	jne	extmask
+	cmp	byte ptr labelbuf+exmask,1
+	je	exmok
 extmask:
 	cmp	dl,byte ptr labelbuf+exmask
 	jne	reject2
-	inc	bx
+exmok:	inc	bx
+	inc	ax
 	mul	bx
-	or	dx,dx
-	jnz	reject2
-	dec	bx
-	add	ax,bx
-	jc	reject2
-	mov	maxrec,ax
+	sub	ax,1
+	sbb	dx,0
+	mov	maxlo,ax
+	mov	maxhi,dx
 	call	dirvalid
 	jc	reject2
 	test	word ptr labelbuf+checks,7fffh
@@ -177,9 +181,12 @@ extmask:
 	cmp	ax,word ptr labelbuf+nbad
 	jb	reject2
 	sub	ax,word ptr labelbuf+nbad
-	mov	bx,maxrec
-	mov	cl,4
-	shr	bx,cl
+	mov	bx,maxlo
+	mov	dx,maxhi
+	mov	cx,4
+zones:	shr	dx,1
+	rcr	bx,1
+	loop	zones
 	cmp	bx,ax
 	ja	reject2
 	and	word ptr labelbuf+checks,7fffh	; native fixed-media flag
@@ -249,26 +256,29 @@ readend:ret
 ; Form a data-relative record, translate its 16-record zone through the
 ; bad-zone list, then add the absolute data-track offset from the DPB.
 ; Partition bounds are checked on every transfer, including remapped I/O.
+; Large volumes exceed 65535 records, so the record is formed in DX:AX.
 translate:
 	cmp	cx,word ptr labelbuf+dpb
 	jae	badrec
 	sub	ax,word ptr labelbuf+offtrk
 	jb	badrec
 	mul	word ptr labelbuf+dpb
-	or	dx,dx
-	jnz	badrec
 	add	ax,cx
-	jc	badrec
-	cmp	ax,maxrec
+	adc	dx,0
+	cmp	dx,maxhi
+	jb	recordok
 	ja	badrec
-	jmps	recordok
+	cmp	ax,maxlo
+	jbe	recordok
 badrec:	stc
 	ret
 recordok:
 	mov	bx,ax
 	and	bx,15
-	mov	cl,4
-	shr	ax,cl
+	mov	cx,4
+zone:	shr	dx,1
+	rcr	ax,1
+	loop	zone
 	mov	cx,word ptr labelbuf+nbad
 	jcxz	mapped
 	mov	si,offset labelbuf+badtab
@@ -338,6 +348,7 @@ partlo	dw	0
 parthi	dw	0
 endlo	dw	0
 endhi	dw	0
-maxrec	dw	0
+maxlo	dw	0
+maxhi	dw	0
 labelbuf rb	512
 	end
