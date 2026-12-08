@@ -13,8 +13,18 @@ For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
-<img src="./images/mbasic80.png" alt="Microsoft BASIC-80 running under CP/M-80" width="48%">
+<img src="./images/cpmboot.png" alt="Dual Boot CP/M-80 and CP/M-86" width="48%">
 <br><sub>CP/M-80 2.2 on the NEC V20 &nbsp;·&nbsp; Microsoft BASIC-80</sub>
+</p>
+<p align="center">
+<img src="./images/asm.png" alt="Digital Research MAC Assembler" width="48%">
+<img src="./images/mbasic80.png" alt="Microsoft BASIC-80 running under CP/M-80" width="48%">
+<br><sub>Digital Research MAC Assembler &nbsp;·&nbsp; Microsoft BASIC-80</sub>
+</p>
+<p align="center">
+<img src="./images/edix.png" alt="Edix editor" width="48%">
+<img src="./images/turbo.png" alt="Turbo Pascal 3.0" width="48%">
+<br><sub>Edix editor &nbsp;·&nbsp; Turbo Pascal 3.0</sub>
 </p>
 
 [Build instructions and regression checks](BUILD.md)
