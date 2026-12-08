@@ -21,19 +21,19 @@ match:  ldax    d
         inx     h
         dcr     b
         jnz     match
-        ; As in VER80, 1+2 sets even parity on the hardware 8080 and
-        ; clears overflow on the Z80. Check before touching the TPA loader.
-        mvi     a,1
-        adi     2
-        jpo     nested
         shld    enter+1
         lxi     d,0fff9h        ; original native gateway, seven bytes back
         dad     d
         shld    query+1
+        ; 3Ch returns 0 without interpreter RAM, 1 when available and 2
+        ; from inside the interpreter. Check before touching the TPA loader;
+        ; a CPU flag test cannot tell this on a uPD9002, whose 8080 mode is a Z80.
         mvi     a,3ch
 query:  call    0
         ora     a
         jz      lowram
+        dcr     a
+        jnz     nested
         ; Use the counted CCP tail; its last byte need not be followed by NUL.
         lda     tail
         mov     e,a

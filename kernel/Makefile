@@ -31,7 +31,7 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com v20bios.sym
 	test -s v20bios.com
 	# The HD allocation vectors are the last BIOS storage and must end at FFFFh.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="HDALV") a=$$(i-1)} END {exit !(a!="" && a<="FC00")}' v20bios.sym
-	cat $^ > $@
+	cat $(filter-out %.sym,$^) > $@
 
 # Join the separately assembled absolute native modules for GENCMD.
 # Each H86 has its own end record and CP/M EOF padding.

@@ -57,6 +57,8 @@ resume: call run
         mov al,za
         cmp al,3dh              ; RUNZ80 cannot nest within the same TPA
         je nested
+        cmp al,3ch              ; the probe reports an active interpreter
+        je active
         mov cx,word ptr zc
         mov dx,word ptr ze
         mov bx,word ptr zl
@@ -66,6 +68,8 @@ resume: call run
         call word ptr callback
         pop es
         pop bp
+        jmps result
+active: mov al,2
         jmps result
 nested: mov al,1
 result: mov za,al
