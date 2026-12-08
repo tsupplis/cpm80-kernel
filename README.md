@@ -42,7 +42,8 @@ user 0 for its two kernels. Use a copy of the OS floppy when changing configurat
 | CP/M-Boot selector | A byte-for-byte copy of this project's `cpmboot.sys` | Copy this project's kernel as `cpm80.sys` and **your own unchanged CP/M-86 kernel** as `cpm86.sys` |
 
 With both kernels installed, the selector offers **1 for CP/M-80** and
-**2 for CP/M-86**. With one installed it starts that kernel automatically.
+**2 for CP/M-86**. Without a key press it starts CP/M-86 after three seconds.
+With one installed it starts that kernel automatically.
 With neither installed it reports the missing files. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 

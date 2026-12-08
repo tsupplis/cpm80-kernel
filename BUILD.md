@@ -36,6 +36,8 @@ python3 commands/runz80/test/runz80.py
 
 For interoperability tests, supply your own CP/M-86 system file. The
 hard-disk test also uses your CP/M-86 pip.cmd and an existing DR hard-disk image.
+The image must be bootable (created by HDMAINT). When its volume is larger than
+8 MiB, the test also boots CP/M-80 from it and copies a file above 8 MiB.
 
 ```sh
 python3 tests/cpmboot.py --cpm86 "$CPM86_SYS"

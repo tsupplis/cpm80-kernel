@@ -21,7 +21,8 @@
 ; and reads the file sequentially from the DR partition, user zero. Both
 ; read a CMD-format system file and leave its disk bytes intact. Names
 ; set bits in present (1=CPM80, 2=CPM86). A sole file boots immediately,
-; both prompt for 1 or 2, and neither prints a diagnostic and waits for
+; both prompt for 1 or 2 and start CP/M-86 after three seconds without a
+; choice, and neither prints a diagnostic and waits for
 ; reset. On a hard disk the image and this selector must both stay clear
 ; of the loader's 3000h-33FFh paragraphs until the image is complete.
 ;
@@ -83,13 +84,24 @@ choose:
 showmenu:
 	mov	si,offset menu
 	call	puts
+	xor	ax,ax
+	mov	es,ax
+	mov	bx,es:word ptr .46ch	; BIOS tick count, 18.2 Hz
 readkey:
+	mov	ah,1
+	int	16h
+	jz	nokey
 	xor	ah,ah
 	int	16h
 	cmp	al,'1'
 	jz	boot80
 	cmp	al,'2'
-	jnz	readkey
+	jz	boot86
+	jmps	readkey
+nokey:	mov	ax,es:word ptr .46ch
+	sub	ax,bx
+	cmp	ax,55		; three seconds, then CP/M-86
+	jb	readkey
 boot86:
 	mov	nameptr,offset name86
 	mov	msgptr,offset msg86
@@ -626,7 +638,7 @@ msgread	db	0dh,0ah,0ah
 present	db	0
 name80	db	0,'CPM80   SYS',0
 name86	db	0,'CPM86   SYS',0
-menu	db	0dh,0ah,'1  CP/M-80',0dh,0ah,'2  CP/M-86',0dh,0ah,'Select 1 or 2: ',0
+menu	db	0dh,0ah,'1  CP/M-80',0dh,0ah,'2  CP/M-86 (default)',0dh,0ah,'Select 1 or 2: ',0
 msg80	db	0dh,0ah,'Loading CPM80.SYS',0dh,0ah,0
 msg86	db	0dh,0ah,'Loading CPM86.SYS',0dh,0ah,0
 missing	db	0dh,0ah,'Missing CPM80.SYS and CPM86.SYS',0dh,0ah,0

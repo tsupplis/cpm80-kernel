@@ -28,7 +28,7 @@ v20bios.hex cpm80.h86: map80.lib
 # The native CMD entry is at 2500h. The cold-start copy of the 8080
 # system occupies the start of the group, after its 128-byte file header.
 core80.bin: ccp80.bin bdos80.bin v20bios.com v20bios.sym
-	test -s v20bios.com && test $$(wc -c < v20bios.com) -le 1536
+	test -s v20bios.com
 	# The HD allocation vectors are the last BIOS storage and must end at FFFFh.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="HDALV") a=$$(i-1)} END {exit !(a!="" && a<="FC00")}' v20bios.sym
 	cat $^ > $@

@@ -140,7 +140,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         wait, send, command = console.wait, console.send, console.command
         if key:
             wait('Select 1 or 2')
-            send('key ' + key)
+            if key != 'timeout':
+                send('key ' + key)
         screen = wait(expected)
         if not key:
             assert 'Select 1 or 2' not in screen, screen
@@ -257,6 +258,118 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             track[510:512] = bytes([1, format_floppy // 10])
         track[0x900:0x900+len(loader)] = loader
         assert data == track + bytes([0xe5]) * (format_floppy*1024-4096), 'Formatted disk differs'
+
+
+def check_large(folder, original, cpm86, pip86):
+    """Boot CP/M-80 from a volume above 8 MiB and copy a file past that mark.
+
+    Returns False for a volume of 8 MiB or less. The disposable copy gets the
+    selector, both kernels, both PIPs and a text file in its highest free
+    blocks. Filler entries take every other free block except a window just
+    below them, so PIP must allocate its copy above record 65535.
+    """
+    img = bytearray(original)
+    mbr = img[:512]
+    part = next(mbr[i:i+16] for i in range(446, 510, 16) if mbr[i+4] == 0xdb)
+    heads, spt = part[5] + 1, part[6] & 63
+    cylinder = (part[2] & 192) * 4 + part[3]
+    label = bytes(img[(cylinder*heads*spt+3)*512:][:512])
+    word = lambda at: int.from_bytes(label[at:at+2], 'little')
+    bsh, exm, dsm, drm, off = label[43], label[45], word(46), word(48), word(54)
+    if (dsm + 1) << bsh <= 65536:
+        return False
+    bs = 128 << bsh
+    limit = 65536 >> bsh                # first block past 8 MiB
+    span = (exm + 1) * 128              # records per directory entry
+    base = off * spt * 512
+    dirent = lambda i: img[base+i*32:base+i*32+32]
+    key = lambda name: name.split('.')[0].ljust(8).encode() + name.split('.')[1].ljust(3).encode()
+
+    def matches(e, name):
+        return e[0] == 0 and bytes(c & 0x7f for c in e[1:12]) == key(name)
+
+    files = {'CPM.SYS': (KERNEL / 'cpmboot.sys').read_bytes(), 'CPM80.SYS': (KERNEL / 'cpm80.sys').read_bytes(),
+             'CPM86.SYS': cpm86.read_bytes(), 'PIP.COM': (ROOT / 'commands/pip/pip.com').read_bytes(),
+             'PIP.CMD': pip86.read_bytes(),
+             'HIGH.DAT': b''.join(b'HIGH %05d large-volume record test line\r\n' % i for i in range(1000))}
+    for i in range(drm + 1):
+        if any(matches(dirent(i), name) for name in files):
+            img[base+i*32] = 0xe5
+    used = set(range(bin(int.from_bytes(label[50:52], 'big')).count('1')))
+    slots = []
+    for i in range(drm + 1):
+        e = dirent(i)
+        if e[0] == 0xe5:
+            slots.append(i)
+        else:
+            used.update(int.from_bytes(e[16+j:18+j], 'little') for j in range(0, 16, 2))
+    free = [b for b in range(1, dsm + 1) if b not in used]
+
+    def place(name, records, blocks):
+        per = (span << 7) // bs
+        for k in range(0, len(blocks), per):
+            recs = min(span, records - (k // per) * span)
+            ext = (k // per) * (exm + 1) + (recs - 1) // 128
+            e = bytearray(32)
+            e[1:12] = key(name)
+            e[12], e[14], e[15] = ext & 31, ext >> 5, (recs - 1) % 128 + 1
+            for j, b in enumerate(blocks[k:k+per]):
+                e[16+j*2:18+j*2] = b.to_bytes(2, 'little')
+            i = slots.pop(0)
+            img[base+i*32:base+i*32+32] = e
+
+    top = []
+    for name, data in files.items():
+        data = data.ljust(-(-len(data) // 128) * 128, b'\x1a')
+        count = -(-len(data) // bs)
+        blocks, free = free[-count:], free[:-count]
+        top += blocks
+        for k, b in enumerate(blocks):
+            at = base + b * bs
+            img[at:at+bs] = data[k*bs:(k+1)*bs].ljust(bs, b'\x1a')
+        place(name, len(data) // 128, blocks)
+    copy_blocks = 2 * -(-len(files['HIGH.DAT']) // bs)
+    window, filler = free[-copy_blocks:], free[:-copy_blocks]
+    assert window and min(window) >= limit and min(top) >= limit, 'volume too full for the 8 MiB test'
+    per_file = (512 // (exm + 1) - 1) * ((span << 7) // bs)
+    for n in range(0, len(filler), per_file):
+        chunk = filler[n:n+per_file]
+        place(f'FILL{n // per_file}.DAT', len(chunk) * (bs // 128), chunk)
+
+    def read(image, name):
+        entries = sorted((e[14]*32 + e[12], e) for e in (image[base+i*32:base+i*32+32] for i in range(drm + 1)) if matches(e, name))
+        data, blocks = b'', []
+        for ext, e in entries:
+            records = (ext & exm) * 128 + e[15]
+            own = [int.from_bytes(e[16+j:18+j], 'little') for j in range(0, 16, 2)][:-(-records * 128 // bs)]
+            blocks += own
+            data += b''.join(image[base+b*bs:base+(b+1)*bs] for b in own)[:records*128]
+        return data, blocks
+
+    (folder / 'hard.img').write_bytes(img)
+    attach_roms(folder)
+    cfg = (ROOT / 'media/cpm80.cfg').read_text()
+    cfg = re.sub(r'boot\s*=\s*0', 'boot = 128', cfg, count=1)
+    cfg = re.sub(r'(ram\s*\{.*?size\s*=\s*)\d+K', r'\g<1>640K', cfg, flags=re.S)
+    cfg += f'\ndisk {{ drive=128 type="image" file="hard.img" c={len(img)//(heads*spt*512)} h={heads} s={spt} }}\n'
+    (folder / 'test.cfg').write_text(cfg)
+    expected = files['HIGH.DAT'].ljust(-(-len(files['HIGH.DAT']) // 128) * 128, b'\x1a')
+    for choice, target in (('1', 'COPY.DAT'), ('2', 'BACK.DAT')):
+        source = 'high.dat' if choice == '1' else 'copy.dat'
+        with guest(folder) as console:
+            console.wait('Select 1 or 2', timeout=30)
+            console.send('key ' + choice)
+            console.wait('C>', timeout=40, at_cursor=True)
+            console.command(f'pip {target.lower()}={source}')
+            console.wait('C>', timeout=120, at_cursor=True)
+        result = (folder / 'hard.img').read_bytes()
+        data, blocks = read(result, target)
+        assert data == expected, f'{target} differs'
+        assert min(blocks) >= limit, f'{target} was not written above 8 MiB'
+    start = cylinder * heads * spt * 512
+    end = 512 * (int.from_bytes(part[8:12], 'little') + int.from_bytes(part[12:16], 'little'))
+    assert result[:start] == img[:start] and result[end:] == img[end:], 'Data outside the partition changed'
+    return True
 
 
 
@@ -407,6 +520,11 @@ def main():
             run_case(d, KERNEL / 'cpm80.sys', (), None, cpm80, hd_stage='reject', hd_geometry=geometry)
             assert (d / 'hard.img').read_bytes() == invalid
             print('PASS hard disk rejects an unreserved directory block', flush=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            if check_large(Path(tmp), original, cpm86, args.pip86.resolve()):
+                print('PASS large volume: HD boot, CP/M-80 copy above 8 MiB, CP/M-86 readback', flush=True)
+            else:
+                print('SKIP large volume: the image is 8 MiB or smaller', flush=True)
         return
     if args.dform:
         for size in (320, 720, 1440):
@@ -427,6 +545,7 @@ def main():
              ('only CP/M-86', None, both[1:], None, 'A>'),
              ('only CP/M-80', None, both[:1], None, cpm80),
              ('select CP/M-86', None, both, '2', 'A>'),
+             ('timeout CP/M-86', None, both, 'timeout', 'A>'),
              ('select CP/M-80', None, both, '1', cpm80),
              ('neither file', None, (), None, 'Missing CPM80.SYS and CPM86.SYS')]
     for label, direct, names, key, expected in cases:
