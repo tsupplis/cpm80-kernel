@@ -17,8 +17,8 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run(args, cwd=folder, check=True, timeout=30)
 
     twist = ROOT / 'tools/pack_floppy_order.py'
-    image = ROOT / 'cpm80-320.img'
-    shutil.copy(ROOT / 'diskdefs', folder)
+    image = ROOT / 'media/cpm80-320.img'
+    shutil.copy(ROOT / 'media/diskdefs', folder)
     run(sys.executable, twist, 'untwist', image, 'logical.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img']
     run(*copy, '0:EDIX.COM', 'distributed.com')
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as work:
     run(*copy, 'clip.txt', '0:CLIP.TXT')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     attach_roms(folder)
-    (folder / 'test.cfg').write_text((ROOT / 'cpm80.cfg').read_text() +
+    (folder / 'test.cfg').write_text((ROOT / 'media/cpm80.cfg').read_text() +
                                      '\ndisk { drive=0 type="auto" file="boot.img" }\n')
     with guest(folder) as console:
         console.wait('A>', prompt=True)

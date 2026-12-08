@@ -8,7 +8,7 @@
 | [Intel tools](https://github.com/ogdenpm/intel80tools) | PL/M-80 3.1 compiler and ISIS tools for rebuilding the PL/M commands |
 | [pce-286](https://github.com/tsupplis/pce-286) | NEC V20 emulator for interactive boot and regression tests |
 
-The project builds from this checkout alone using the tools listed above. The top-level makefile delegates to `kernel/` and `commands/`. Each command has a self-contained makefile with `all`, `check` and `clean`. Outputs are written beside the sources.
+The project builds from this checkout alone using the tools listed above. The top-level makefile delegates to `kernel/`, `commands/` and `media/`. Each command has a self-contained makefile with `all`, `check` and `clean`. Outputs are written beside the sources.
 
 ```sh
 make
@@ -19,7 +19,7 @@ make clean
 
 The makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
 
-`make dist` creates `disks.zip`.
+`make images` copies the six release floppies from `media/` to the root. `make dist` also creates `disks.zip`.
 
 ## Verification
 

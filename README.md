@@ -128,7 +128,7 @@ The distribution is supplied as `disks.zip`. Each OS disk contains the standalon
 | 720 KiB | `cpm80-720.img` | `cpm80-720-dev.img` |
 | 1440 KiB | `cpm80-1440.img` | `cpm80-1440-dev.img` |
 
-For a visual boot in PCE, run `./cpm80 320` beside the images. Substitute `720` or `1440` for the other pairs. The launcher uses `cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
+For a visual boot in PCE, run `./media/cpm80 320` from the repository root. Substitute `720` or `1440` for the other pairs. The launcher uses `media/cpm80.cfg`. Supply the PCE IBM PC/XT and VGA ROMs in `media/rom/` or set `PCE_ROM_DIR` to their directory. At the prompt, `VER80` shows the BDOS version, machine family, BDOS and BIOS addresses, and TPA size.
 
 ## Disk support
 

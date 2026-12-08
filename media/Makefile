@@ -1,0 +1,22 @@
+SIZES = 320 720 1440
+OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
+DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
+OS_CMDS = asm80 ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80
+OS_FILES = $(foreach c,$(OS_CMDS),../commands/$(c)/$(c).com) ../commands/help80/help80.hlp
+DEV_CMDS = asm80 ed hexcom pip submit
+DEV_FILES = ../kernel/cpmboot.sys $(wildcard ../dev/*.com ../dev/*.rel) $(foreach c,$(DEV_CMDS),../commands/$(c)/$(c).com)
+MEDIA_SRC = Makefile diskdefs ../tools/pack_media.py ../tools/pack_floppy_320.py ../tools/pack_floppy_order.py ../kernel/boot.bin ../kernel/loader.bin
+MKMEDIA = python3 -B ../tools/pack_media.py --boot ../kernel/boot.bin --loader ../kernel/loader.bin
+
+
+.PHONY: all clean
+all: $(OS_IMGS) $(DEV_IMGS)
+
+$(OS_IMGS): cpm80-%.img: ../kernel/cpm80.sys ../kernel/cpmboot.sys $(OS_FILES) $(MEDIA_SRC)
+	$(MKMEDIA) --size $* --system ../kernel/cpm80.sys $@ ../kernel/cpmboot.sys $(OS_FILES)
+
+$(DEV_IMGS): cpm80-%-dev.img: $(DEV_FILES) $(MEDIA_SRC)
+	$(MKMEDIA) --size $* $@ $(DEV_FILES)
+
+clean:
+	$(RM) $(OS_IMGS) $(DEV_IMGS)

@@ -56,9 +56,9 @@ class Console:
 
 
 def attach_roms(folder):
-    roms = Path(os.environ.get('PCE_ROM_DIR', ROOT / 'rom')).resolve()
+    roms = Path(os.environ.get('PCE_ROM_DIR', ROOT / 'media/rom')).resolve()
     if not roms.is_dir():
-        raise SystemExit('Supply the PCE ROMs in rom/ or set PCE_ROM_DIR')
+        raise SystemExit('Supply the PCE ROMs in media/rom/ or set PCE_ROM_DIR')
     # Hard-disk interchange boots three guests in the same disposable folder.
     link = folder / 'rom'
     if link.resolve() != roms:
@@ -88,7 +88,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
-    (folder / 'diskdefs').write_bytes((ROOT / 'diskdefs').read_bytes())
+    (folder / 'diskdefs').write_bytes((ROOT / 'media/diskdefs').read_bytes())
     run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
     files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
@@ -127,7 +127,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
     run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
-    cfg = (ROOT / 'cpm80.cfg').read_text()
+    cfg = (ROOT / 'media/cpm80.cfg').read_text()
     attach_roms(folder)
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
@@ -268,10 +268,10 @@ def check_media(folder, size, minimum_ram=False):
     """
     root = KERNEL.parent
     for name in (f'cpm80-{size}.img', f'cpm80-{size}-dev.img'):
-        shutil.copyfile(root / name, folder / name)
-    shutil.copyfile(root / 'diskdefs', folder / 'diskdefs')
+        shutil.copyfile(root / 'media' / name, folder / name)
+    shutil.copyfile(root / 'media/diskdefs', folder / 'diskdefs')
     attach_roms(folder)
-    cfg = (root / 'cpm80.cfg').read_text()
+    cfg = (root / 'media/cpm80.cfg').read_text()
     if minimum_ram:
         cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', r'\g<1>80K', cfg)
         assert count == 1, 'Expected one RAM definition in cpm80.cfg'

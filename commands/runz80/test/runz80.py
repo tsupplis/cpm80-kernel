@@ -14,10 +14,10 @@ from cpmboot import ROOT, attach_roms, guest
 def check(folder, ram, foreign):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
-    shutil.copyfile(ROOT / 'diskdefs', folder / 'diskdefs')
+    shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
     attach_roms(folder)
     twist = ROOT / 'tools/pack_floppy_order.py'
-    run('python3', twist, 'untwist', ROOT / 'cpm80-320.img', 'logical')
+    run('python3', twist, 'untwist', ROOT / 'media/cpm80-320.img', 'logical')
     shutil.copyfile(ROOT / 'commands/runz80/test/z80args.asm', folder / 'z80args.asm')
     run('tnylpo', '-n', ROOT / 'commands/asm80/asm80.com', 'z80args')
     run('pcdev_hexcom', 'z80args')
@@ -33,7 +33,7 @@ def check(folder, ram, foreign):
         run('cpmcp', '-f', 'cpm86-320', 'logical', foreign, '0:cpm.sys')
     run('python3', twist, 'twist', 'logical', 'os.img')
     cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K',
-                         rf'\g<1>{ram}K', (ROOT / 'cpm80.cfg').read_text())
+                         rf'\g<1>{ram}K', (ROOT / 'media/cpm80.cfg').read_text())
     assert count == 1
     (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="os.img" }\n')
     with guest(folder) as con:
