@@ -2,7 +2,7 @@
 
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
-Command-line editing with recall and EDIX, a full-screen text editor, make this venerable system easier to use every day, whether you’re correcting a command or revising a program.
+Command-line editing with recall and EDIX, a full-screen text editor, command search in user 0, make this venerable system easier to use every day, whether you’re correcting a command or revising a program.
 
 The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. In practices, CP/M-816 should run all the 8080 CP/M-2.2 applications too and it comes with its own runz80.cmd emullator. So the CP/M-80 boot is essentially a system integration and OS regression system.
 
