@@ -42,7 +42,7 @@ entry:	mov	cs:bootdisk,dl
 	cmp	al,0ffh
 	jnz	start
 	mov	si,offset nocpu
-	jmp	stop
+	jmp	reboot
 start:	int	12h
 	cmp	ax,80		; 64K execution bank above the resident image
 	jae	memory
@@ -85,6 +85,13 @@ halt:	sti
 
 stop:	call	puts
 	jmps	halt
+
+; Give the reason CP/M-80 cannot start, wait for a key and reboot through
+; the processor reset vector.
+reboot:	call	puts
+	xor	ax,ax
+	int	16h
+	jmpf	cs:dword ptr resetvec
 puts:	lodsb
 	or	al,al
 	jz	printed
@@ -710,7 +717,8 @@ request	db	0
 action	db	0
 retries	db	0
 zhalt	db	'Z80 halted.',0dh,0ah,0
-nocpu	db	0dh,0ah,'CP/M-80 requires a NEC V20/V30.',0dh,0ah,0
+nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
+resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
 nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
 rectrk	dw	32
 cyls	dw	40

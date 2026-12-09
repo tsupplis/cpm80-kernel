@@ -21,7 +21,7 @@ badver:	db	'Requires CP/M Version 2.0 or later$'
 bdos	equ	0005h	;bdos entry point
 print	equ	9	;bdos print function
 vers	equ	12	;get version number
-ccplen	equ	0800h	;size of ccp
+ccplen	equ	0900h	;size of ccp
 module	equ	200h	;module address
 ;
 start:

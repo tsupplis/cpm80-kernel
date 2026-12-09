@@ -2237,7 +2237,7 @@ drec:	ds	word	;directory record 0,1,...,dirmax/4
 ;
 bios	equ	($ and 0ff00h)+100h	;next module
 	if pcport
-	ds qdrive-$ ; fail assembly if BDOS state overlaps the queue byte
-	db 0
+	ds coldflg-$ ; fail assembly if BDOS state overlaps the resident bytes
+	db 1,0 ; coldflg is set in the image copied at cold start; qdrive
 	endif
 	end

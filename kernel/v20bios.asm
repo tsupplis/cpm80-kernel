@@ -27,7 +27,7 @@
 
 ; Only the installed PC BDOS dispatches function 10 here. The archived
 ; image and the page-zero BDOS entry stay intact. DE is the caller buffer.
-	db	'Z802'		; resident RUNZ80 interface, version 2 (CCP at E200h)
+	db	'Z802'		; resident RUNZ80 interface, version 2 (CCP at E100h)
 zcall:	call	native		; 3Dh returns 1 for a hardware warm boot
 	ora	a
 	rz			; native editor accepted the line

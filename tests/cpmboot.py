@@ -84,7 +84,8 @@ def guest(folder):
 
 
 def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
-             hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None, timeout=20):
+             hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None, timeout=20,
+             extra=None, after=None):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
@@ -98,6 +99,9 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
              'CCPM86.SYS': cpm86 or KERNEL / 'cpm80.sys'}
     for name in ('CPM.SYS', *names):
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
+    for name, data in (extra or {}).items():
+        (folder / 'extra.bin').write_bytes(data)
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'extra.bin', '0:' + name)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
     # SAVE will write these exact two records back from the transient area.
     direct80 = direct == KERNEL / 'cpm80.sys' and not cpu
@@ -106,6 +110,12 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         probe = (code + b'WARM BOOT TEST$').ljust(256, b'.')
         (folder / 'probe.com').write_bytes(probe)
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'probe.com', '0:PROBE.COM')
+        # Zero the whole CCP slot and the six BDOS serial bytes that the CCP
+        # checks (0E100h-0EA05h), then warm boot. The CCP must be restored.
+        clobber = bytes.fromhex('11 1d 01 0e 09 cd 05 00 21 00 e1 36 00 23 7c fe ea c2 0b 01'
+                                ' 7d fe 06 c2 0b 01 c3 00 00') + b'CCP CLOBBERED$'
+        (folder / 'clobber.com').write_bytes(clobber.ljust(128, b'\x1a'))
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'clobber.com', '0:CLOBBER.COM')
         shutil.copyfile(ROOT / 'tests/edit80.asm', folder / 'edit80.asm')
         run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'edit80')
         run('pcdev_hexcom', 'edit80')
@@ -148,6 +158,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             if key != 'timeout':
                 send('key ' + key)
         screen = wait(expected, timeout=timeout)
+        if after:
+            after(console, screen)
         if not key:
             assert 'Select 1 or 2' not in screen, screen
         if expected == 'CP/M-80 V2.2 U0':
@@ -193,6 +205,9 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                 assert screen.splitlines()[24].rstrip() == status, screen
                 frame = (folder / 'screen.bin').read_bytes()
                 assert frame[3841:3841+2*len(status):2] == bytes([14])*len(status)
+            command('clobber')
+            wait('CCP CLOBBERED', prompt=True)
+            # Looking up a transient uses the restored CCP and BDOS serial bytes.
             command('probe')
             wait('WARM BOOT TEST', prompt=True)
             command('save 1 copy.com')
@@ -469,6 +484,44 @@ def check_media(folder, size, minimum_ram=False):
     assert actual.startswith(expected) and len(actual)-len(expected) < 128, f'{size}K B: to A: copy'
 
 
+def check_profile():
+    """PROFILE.SUB runs once from the CCP on a cold boot, never on a warm boot."""
+    submit = (ROOT / 'commands/submit/submit.com').read_bytes()
+    hello = b'PROFILE RAN\r\n\x1a'
+    # SUBMIT PROFILE.SUB output: the typed line, then the file it prints.
+    profile = b'type hello.txt\r\n\x1a'
+    # A $$$.sub left on the boot disk takes precedence: one record, last line.
+    seeded = bytes([14]) + b'type seed.txt\0'
+    seeded = seeded.ljust(128, b'\0')
+    base = {'SUBMIT.COM': submit, 'HELLO.TXT': hello, 'SEED.TXT': b'SEEDED\r\n\x1a'}
+
+    def warm(console, screen):
+        assert screen.count('PROFILE RAN') == 1, screen
+        console.wait('A>', prompt=True, timeout=5)
+        console.send('key +Ctrl c -Ctrl')
+        console.command('dir hello.txt')
+        screen = console.wait('HELLO    TXT', prompt=True, timeout=5)
+        assert screen.count('PROFILE RAN') == 1 and screen.count('TYPE HELLO') == 1, screen
+
+    def absent(console, screen):
+        assert 'SUBMIT' not in screen and 'PROFILE RAN' not in screen, screen
+
+    def seed(console, screen):
+        console.wait('A>', prompt=True, timeout=5)
+        screen = console.wait('SEEDED', prompt=True, timeout=5)
+        assert 'PROFILE RAN' not in screen and 'SUBMIT' not in screen, screen
+
+    for label, extra, expected, after in (
+            ('PROFILE.SUB runs on cold boot only', {**base, 'PROFILE.SUB': profile}, 'PROFILE RAN', warm),
+            ('no PROFILE.SUB', base, 'A>', absent),
+            ('$$$.sub has priority over PROFILE.SUB', {**base, 'PROFILE.SUB': profile, '$$$.SUB': seeded},
+             'SEEDED', seed)):
+        with tempfile.TemporaryDirectory() as folder:
+            run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, expected, cpu='upd9002',
+                     timeout=5, extra=extra, after=after)
+        print(f'PASS {label}', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -537,6 +590,7 @@ def main():
                 run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=size)
             print(f'PASS DFORM {size}K: drive checks, cancellation, full format and byte comparison', flush=True)
         return
+    check_profile()
     # Truncate inside the final allocation block: counting whole blocks
     # would incorrectly let this through despite the missing file record.
     with tempfile.TemporaryDirectory() as tmp:

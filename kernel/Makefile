@@ -16,10 +16,13 @@ all: cpm80.sys ccp.bin bdos.bin boot.bin loader.bin
 
 # MAC supports MACLIB for definitions. Prefix the maintained source with
 # its load origin when assembling the standalone system.
+# bdos.asm adds 0800h to its origin, so it starts 0800h below dosbase.
 ccp80.asm: ccp.asm Makefile
 bdos80.asm: bdos.asm Makefile
-ccp80.asm bdos80.asm:
+ccp80.asm:
 	(printf '\tmaclib map80\r\n\torg ccpbase\r\n' && cat $<) > $@
+bdos80.asm:
+	(printf '\tmaclib map80\r\n\torg dosbase-0800h\r\n' && cat $<) > $@
 
 ccp80.hex: ccp.asm map80.lib
 bdos80.hex: bdos.asm map80.lib
@@ -91,7 +94,8 @@ bdos.bin: bdos.com
 bdosorg.bin: bdosorg.com
 ccp80.bin: ccp80.com
 bdos80.bin: bdos80.com
-ccp.bin ccp80.bin: SLOT = 2048
+ccp.bin: SLOT = 2048
+ccp80.bin: SLOT = 2304
 bdos.bin bdosorg.bin bdos80.bin: SLOT = 3584
 ccp.bin bdos.bin bdosorg.bin ccp80.bin bdos80.bin:
 	test -s $< && test $$(wc -c < $<) -le $(SLOT)

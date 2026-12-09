@@ -1,6 +1,6 @@
 ; 64 KiB 8080 address space. The native entry keeps a copy for warm boots.
-ccpbase equ 0e200h ; two 512-byte HD allocation vectors end at FFFFh
-dosbase equ ccpbase+0800h
+ccpbase equ 0e100h ; two 512-byte HD allocation vectors end at FFFFh
+dosbase equ ccpbase+0900h ; CCP: 0800h bytes + 0100h for the cold-boot PROFILE.SUB check
 biobase equ dosbase+0e00h
+coldflg equ biobase-2 ; 1 in the cold-start image until the CCP runs its boot check
 qdrive  equ biobase-1 ; resident batch drive: 0 idle, 1=A, 2=B, ...
-

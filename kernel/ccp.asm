@@ -18,12 +18,15 @@ testing	equ	false	;true if debugging
 bdosl	equ	$+800h		;bdos location
 	else
 	org	$+000h
-bdosl	equ	$+800h		;bdos location
+bdosl	set	$+800h		;bdos location
 	endif
 tran	equ	100h
 tranm	equ	$
 ccploc	equ	$
 pcport equ ccploc ne 0 ; relocated standalone PC build
+	if pcport
+bdosl	set	dosbase		;the PC CCP is 0900h long
+	endif
 ;
 ;	********************************************************
 ;	*	Base of CCP contains the following code/data   *
@@ -443,6 +446,22 @@ intrinsic:
 			inr c ;to next intrinsic number
 			jmp intrin0 ;for another round
 ;
+	if pcport
+profile:
+	;cold boot only: queue "submit profile.sub" from the boot disk
+	lda coldflg! ora a! rz
+	xra a! sta coldflg ;warm boots never come back here
+	lda submit! ora a! rnz ;a $$$.sub queue already exists
+	lda comlen! ora a! rnz ;an initial command was supplied
+	lxi h,profnam! lxi d,comfcb! mvi b,16! call move0
+	lxi d,comfcb! call search! rz ;no profile.sub
+	lxi h,profcmd! lxi d,combuf! mvi b,19! call move0
+	mvi a,18! sta comlen ;length of the command
+	ret
+profnam: db 0,'PROFILE SUB',0,0,0,0
+profcmd: db 'SUBMIT PROFILE.SUB',0
+	endif
+;
 ccpclear:
 	;clear the command buffer
 	xra	a
@@ -464,6 +483,9 @@ ccpstart:
 	mov a,c! ani 0fh ;disk number in accumulator
         sta cdisk ;clears user code nibble
 	call select ;proper disk is selected, now check sub files
+	if pcport
+	call profile ;cold boot with profile.sub sets up the command
+	endif
 	;check for initial command
 	lda comlen! ora a! jnz ccp0	;assume typed already
 ;

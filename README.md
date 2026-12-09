@@ -61,6 +61,10 @@ With none installed it reports that it cannot find the system files, waits for
 a key and reboots. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 
+On a cold boot of CP/M-80, if `profile.sub` exists on the boot drive in the
+boot user area, the CCP runs `submit profile.sub` before the first prompt.
+A pending `$$$.sub` batch takes precedence. Warm boots never run it.
+
 The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
 
 ### Z80 programs

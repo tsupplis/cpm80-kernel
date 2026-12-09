@@ -6,8 +6,8 @@
 bdos    equ     5
 fcb     equ     5ch
 tail    equ     80h
-; In this ABI the CCP slot starts at E200h and BDOS at EA00h. Warm boot restores it.
-work    equ     0e200h          ; 36-byte program FCB
+; In this ABI the CCP slot starts at E100h and BDOS at EA00h. Warm boot restores it.
+work    equ     0e100h          ; 36-byte program FCB
 pump    equ     work+40         ; loader survives replacement of 0100h
 start:  lhld    1
         lxi     d,55
