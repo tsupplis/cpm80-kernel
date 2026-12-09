@@ -84,7 +84,7 @@ def guest(folder):
 
 
 def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
-             hd_geometry=None, cpm86=None, pip86=None, system80=None):
+             hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
@@ -97,7 +97,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
     # SAVE will write these exact two records back from the transient area.
-    direct80 = direct == KERNEL / 'cpm80.sys'
+    direct80 = direct == KERNEL / 'cpm80.sys' and not cpu
     if direct80:
         code = bytes.fromhex('11 0b 01 0e 09 cd 05 00 c3 00 00')
         probe = (code + b'WARM BOOT TEST$').ljust(256, b'.')
@@ -128,6 +128,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
     run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
     cfg = (ROOT / 'media/cpm80.cfg').read_text()
+    if cpu:
+        cfg = cfg.replace('model="v20"', f'model="{cpu}"')
     attach_roms(folder)
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
@@ -540,6 +542,10 @@ def main():
         short.write_bytes((KERNEL / 'cpm80.sys').read_bytes()[:-128])
         run_case(d, None, both[:1], None, 'Invalid system image', system80=short)
         print('PASS selector rejects truncated code group', flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        run_case(Path(folder), KERNEL / 'cpm80.sys', (), None,
+                 'Press a key to reboot.', cpu='8088')
+    print('PASS direct CP/M-80 rejects a non V20/V30 CPU', flush=True)
     cases = [('direct CP/M-80', KERNEL / 'cpm80.sys', (), None, cpm80),
              ('direct CP/M-86', cpm86, (), None, 'A>'),
              ('only CP/M-86', None, both[1:], None, 'A>'),
