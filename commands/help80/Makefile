@@ -1,4 +1,7 @@
 TOOLS=help80.com help80.hlp
+# Topics of the OS disk commands, then of the built-in and development tools.
+TOPICS=asm80 cls ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80 more \
+	dir era ren save type user mac80 rmac80 link80 lib80 sid80
 TNYLPO=tnylpo
 
 .PHONY: all check clean
@@ -53,6 +56,7 @@ help80.hlp: help80.com help.dat
 
 check: all
 	printf '\n' | $(TNYLPO) -n help80.com user | grep -F 'The USER command sets the current user number.'
+	python3 test/help80.py $(TOPICS)
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

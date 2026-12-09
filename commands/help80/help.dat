@@ -532,6 +532,13 @@
   default outputs are NAME.HEX, NAME.PRN (listing) and NAME.SYM
   (symbols). Use HEXCOM NAME to convert the HEX file to a COM file.
 
+  ///1MORE
+
+  MORE [drive:]filename
+
+  Shows a text file one screen at a time. At the [more] prompt, Q or
+  Ctrl-C quits and any other key continues.
+
   ///1PIP
 
   Syntax:

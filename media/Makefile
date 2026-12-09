@@ -1,7 +1,7 @@
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
-OS_CMDS = asm80 cls ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80
+OS_CMDS = asm80 cls ddt80 dump ed edix help80 hexcom load pip stat submit xsub dform ver80 runz80 more
 OS_FILES = $(foreach c,$(OS_CMDS),../commands/$(c)/$(c).com) ../commands/help80/help80.hlp
 DEV_CMDS = asm80 ed hexcom pip submit
 DEV_FILES = ../kernel/cpmboot.sys $(wildcard ../dev/*.com ../dev/*.rel) $(foreach c,$(DEV_CMDS),../commands/$(c)/$(c).com)

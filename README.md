@@ -118,6 +118,7 @@ Original binaries used for build checks are in `base/`. The OS disk carries the 
 | `help80.hlp` | — | Built from `help80/help.dat` with topics for the OS and development commands |
 | `hexcom` | — | Digital Research HEXCOM 3.0, assembled for CP/M-80 |
 | `load` | Original | CP/M 2.2 Intel HEX to COM loader |
+| [`more`](commands/more/more.plm) | — | Pages a text file. `MORE filename`; Q or Ctrl-C quits, any other key continues. |
 | `movcpm` | Original | Builds the CPMOVE relocator component |
 | `pip` | Original | CP/M 2.2 PL/M file transfer utility with DRI fixes |
 | [`runz80`](commands/runz80/runz80.asm) | — | Runs a Z80 program with the resident interpreter. A bare name tries `.zpm` then `.com` on the selected drive. Pass guest arguments after the program name. Requires 84 KiB RAM. |
