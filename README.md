@@ -114,6 +114,8 @@ function 10 uses the original CP/M 2.2 input routine.
 
 Original binaries used for build checks are in `base/`. The OS disk carries the runnable commands below, except the MOVCPM and SYSGEN build references. The development disk also carries the binary-only tools listed under Distribution.
 
+Some of the tools of CP/M-80 have been renamed to coexist properly with CP/M-86 (ddt80, asm80, help80, ver80) when they need to be used in parallel with their x86 counterpart.
+
 | Tool | Binary (`base/`) | Source (`commands/`) |
 | --- | --- | --- |
 | `asm80` | Original | CP/M 2.2 assembler with the DRI phase-error fix |
