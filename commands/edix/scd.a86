@@ -1,0 +1,73 @@
+;
+; EDIX interface for PL/M-86 with separate code and data (small model).
+; Derived from the Digital Research SCD stub used by the other PL/M-86
+; commands in this tree. Code is org'd at 0; the data segment overlays
+; the CP/M-86 base page and is LOC86'd at 0.
+;
+; mon1/mon2/mon3 : BDOS call, function (byte) and info (word) on the PL/M
+;             stack. Result is returned in AL (byte) or AX (word).
+;
+
+name	scd
+
+dgroup	group	dats,stack
+cgroup	group	code
+
+assume	cs:cgroup, ds:dgroup, ss:dgroup
+
+stack		segment	word stack 'STACK'
+stack_base	label byte
+stack		ends
+
+dats	segment	para public 'DATA'	; CP/M base page
+	org	6
+maxb	dw	?			; top of the data segment
+	org	5ch
+fcb	db	16 dup (?)		; first default FCB
+	db	16 dup (?)		; second default FCB
+	db	?			; cr
+	db	3 dup (?)		; rr, ro
+	org	100h			; past the CP/M data space
+saveax	dw	0
+savebx	dw	0
+savecx	dw	0
+savedx	dw	0
+	public	maxb,fcb
+dats	ends
+
+code	segment	public	'CODE'
+public	mon1,mon2,mon3
+extrn	pstart:near
+
+	org	0h
+	jmp	pastserial
+pastserial:
+	pushf
+	pop	ax
+	cli
+	mov	cx,ds
+	mov	ss,cx
+	lea	sp,stack_base
+	push	ax
+	popf
+	jmp	pstart
+
+mon1	proc
+	push	bp
+	mov	bp,sp
+	mov	dx,[bp+4]
+	mov	cx,[bp+6]
+	int	224
+	mov	saveax,ax
+	mov	savebx,bx
+	mov	savecx,cx
+	mov	savedx,dx
+	pop	bp
+	ret	4
+mon1	endp
+
+mon2	equ	mon1
+mon3	equ	mon1
+
+code	ends
+end

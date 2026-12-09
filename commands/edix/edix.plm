@@ -1,16 +1,15 @@
 edix: do;
 /*
- * EDIX is a full-screen editor for CP/M-80 and the 80-column VT52 console.
+ * EDIX is a full-screen editor for CP/M-86/80 and the 80-column VT52 console.
  * The editor works in byte offsets. Only the renderer and vertical movement
  * translate those offsets into wrapped display rows and columns.
  */
 
-/* The COM entry jumps to the compiler-generated LXI SP before start. */
-declare jump byte data(0c3h), entry address data(.start - 3);
-declare start label;
+/* scd.a86 sets up the stack and jumps here. */
+declare pstart label public;
 declare textrows literally '23';
 
-/* CP/M call 5 adapters. mon2 returns the BDOS result byte. */
+/* BDOS (INT 224) adapters. mon2 returns the BDOS result byte in AL. */
 mon1: procedure(f, a) external;
     declare f byte, a address;
 end mon1;
@@ -19,7 +18,11 @@ mon2: procedure(f, a) byte external;
     declare f byte, a address;
 end mon2;
 
-/* Base-page values supplied by CP/M. maxb bounds transient memory. */
+mon3: procedure(f, a) address external;
+    declare f byte, a address;
+end mon3;
+
+/* Base-page values supplied by CP/M-86. maxb bounds the data segment. */
 declare maxb address external, fcb(36) byte external;
 
 /* dest keeps the requested name. BDOS can modify the working FCBs. */
@@ -38,9 +41,30 @@ declare (dest, tmp, backup, active)(36) byte, dma(128) byte;
 declare (lo, hi, limit, top) address;
 declare (dirty, exists, quitting, key, i, used, rc) byte;
 
+/*
+ * lrbc is set when BDOS 12 reports a kernel with CP/M 3 exact file lengths
+ * (last-record byte count). exact is the byte count of the final record
+ * written by save. hasexact and remain describe the file being loaded.
+ */
+declare (lrbc, exact, hasexact) byte, (ident, remain) address;
+
+/*
+ * waitfn is the BDOS 6 input request used by get. FFh polls and returns 0
+ * when no key is ready. FDh blocks in the kernel, which lets Concurrent CP/M
+ * suspend the task instead of spinning. BDOS before 3.0 treats FDh as an
+ * output byte, so it is selected only from BDOS 3.0.
+ */
+declare waitfn byte;
+
 /* first and last bound the half-open selection from anchor to cursor. */
 declare (message, anchor, cliplen, arena, first, last) address;
 declare marking byte;
+
+/*
+ * Search state. pat holds the last accepted pattern, typed the one being
+ * entered. exactcase toggles with Ctrl-S inside the Find prompt.
+ */
+declare (pat, typed)(40) byte, (patlen, exactcase) byte;
 
 /* Resolve the selection once per input cycle, in either direction. */
 bounds: procedure;
@@ -85,7 +109,7 @@ get: procedure byte;
     declare c byte;
     c = 0;
     do while c = 0;
-        c = mon2(6, 255);
+        c = mon2(6, waitfn);
     end;
     return c;
 end get;
@@ -213,7 +237,7 @@ rowcolumn: procedure(p, target) byte;
 end rowcolumn;
 
 draw: procedure;
-    declare (p, caret) address, (cy, y, count) byte;
+    declare (p, caret) address, (cy, y, count, n) byte;
     /* Hide the cursor until all display rows and the status line are drawn. */
     call esc('n');
     caret = rowstart(lo);
@@ -240,15 +264,32 @@ draw: procedure;
 
     /* The editor owns 23 text rows and one status row. */
     call atpos(textrows, 0);
+    /* The name field is padded to 12 columns (A1234567.123) and the modified
+       flag always takes two, so the help text starts at a fixed column. */
     call print(.('EDIX  $'));
+    n = 0;
     do y = 1 to 8;
-        if dest(y) <> ' ' then call put(dest(y));
+        if dest(y) <> ' ' then do;
+            call put(dest(y));
+            n = n + 1;
+        end;
     end;
-    if dest(9) <> ' ' then call put('.');
+    if dest(9) <> ' ' then do;
+        call put('.');
+        n = n + 1;
+    end;
     do y = 9 to 11;
-        if dest(y) <> ' ' then call put(dest(y));
+        if dest(y) <> ' ' then do;
+            call put(dest(y));
+            n = n + 1;
+        end;
+    end;
+    do while n < 12;
+        call put(' ');
+        n = n + 1;
     end;
     if dirty then call print(.(' *$'));
+    else call print(.('  $'));
     call print(.('  $'));
     call print(message);
     call esc('K');
@@ -266,15 +307,39 @@ end namecopy;
  * boundaries so CR/LF becomes one LF and a standalone CR is preserved.
  * Ctrl-Z ends text. A short host text file can have zero padding in its
  * last disk record. Embedded NULs, I/O errors and exhausted space fail.
+ * With exact lengths (lrbc) the text also ends at the recorded byte count,
+ * so padding after it is never examined.
  */
 loadfile: procedure byte;
-    declare (r, j, c, cr) byte;
+    declare (r, j, c, cr, n) byte;
     call namecopy(.active);
+    /* FCB byte 32 = FFh asks open to return the last-record byte count. */
+    if lrbc then active(32) = 255;
     exists = mon2(15, .active) <> 255;
     if not exists then return 1;
+    hasexact = 0;
+    if lrbc then do;
+        n = active(32);
+        active(32) = 0;
+        /* BDOS 35 returns the record count in the random record field. */
+        call namecopy(.tmp);
+        rc = mon2(35, .tmp);
+        if tmp(35) = 0 and tmp(34) < 2 and n <= 128 then do;
+            remain = shl(double(tmp(34)), 8) + tmp(33);
+            if remain <> 0 then do;
+                if n = 0 then n = 128;
+                remain = (remain - 1) * 128 + n;
+            end;
+            hasexact = 1;
+        end;
+    end;
     cr = 0;
     do while (r := mon2(20, .active)) = 0;
         do j = 0 to 127;
+            if hasexact then do;
+                if remain = 0 then go to loaded;
+                remain = remain - 1;
+            end;
             c = dma(j);
             if c = 26 then go to loaded;
             if c = 0 then do;
@@ -354,10 +419,26 @@ save: procedure;
         end;
     /* End the text and fill the final disk record with Ctrl-Z. */
     if not emit(26) then go to partial;
+    exact = used;
     do while used <> 0;
         if not emit(26) then go to partial;
     end;
     if mon2(16, .tmp) = 255 then go to failed;
+
+    /*
+     * Record the exact length: F_ATTRIB with F6' set and the used byte count
+     * of the last record in FCB byte 32 (0 means the record is full).
+     * The file is reopened and closed first so BDOS holds its directory state.
+     */
+    if lrbc and exact <> 0 then do;
+        call namecopy(.active);
+        call move(3, .('$$$'), .active(9));
+        if mon2(15, .active) = 255 then go to failed;
+        if mon2(16, .active) = 255 then go to failed;
+        active(6) = active(6) or 80h;
+        active(32) = exact;
+        if mon2(30, .active) = 255 then go to failed;
+    end;
 
     /* The new name occupies bytes 16 through 27 of a BDOS rename FCB. */
     call namecopy(.active);
@@ -519,7 +600,119 @@ moved:
     call seek(p);
 end vertical;
 
-start:
+/* Fold ASCII lower case to upper case for case-insensitive comparison. */
+fold: procedure(c) byte;
+    declare c byte;
+    if c >= 'a' and c <= 'z' then return c - 32;
+    return c;
+end fold;
+
+/* True when the pattern occurs at logical offset p. */
+matchat: procedure(p) byte;
+    declare p address, (k, a, b) byte;
+    if p + patlen > length then return 0;
+    k = 0;
+    do while k < patlen;
+        a = ch(p + k);
+        b = pat(k);
+        if exactcase = 0 then do;
+            a = fold(a);
+            b = fold(b);
+        end;
+        if a <> b then return 0;
+        k = k + 1;
+    end;
+    return 1;
+end matchat;
+
+/*
+ * Read a search string on the status line. Ctrl-S toggles case matching,
+ * Enter accepts (an empty string keeps the previous pattern), Ctrl-G or
+ * Ctrl-Q cancels. Escape pairs from the cursor keys are swallowed.
+ */
+prompt: procedure byte;
+    declare (c, k, n) byte;
+    n = 0;
+    do while 1;
+        call atpos(textrows, 0);
+        call print(.('Find $'));
+        if exactcase then call print(.('(exact case): $'));
+        else call print(.('(any case): $'));
+        k = 0;
+        do while k < n;
+            call put(typed(k));
+            k = k + 1;
+        end;
+        call esc('K');
+        call esc('m');
+        c = get;
+        if c = 13 then do;
+            if n <> 0 then do;
+                call move(n, .typed, .pat);
+                patlen = n;
+            end;
+            return 1;
+        end;
+        else if c = 7 or c = 17 then return 0;
+        else if c = 19 then exactcase = exactcase xor 1;
+        else if c = 8 or c = 127 then do;
+            if n > 0 then n = n - 1;
+        end;
+        else if c = 27 then c = get;
+        else if c >= 32 and c < 127 and n < 40 then do;
+            typed(n) = c;
+            n = n + 1;
+        end;
+    end;
+end prompt;
+
+/*
+ * Find the next (d = 1) or previous (d = 0) match, wrapping at the ends.
+ * The match becomes the selection with the cursor after it, so the next
+ * key can replace it. A following search starts from the selection start.
+ */
+search: procedure(d);
+    declare d byte, (p, s, n) address, wrapped byte;
+    if patlen = 0 then do;
+        message = .('No search text - Ctrl-F$');
+        return;
+    end;
+    s = first;
+    if d then do;
+        if last > first then s = first + 1;
+    end;
+    p = s;
+    n = length;
+    wrapped = 0;
+    do while n > 0;
+        if d then do;
+            if p >= length then do;
+                p = 0;
+                wrapped = 1;
+            end;
+        end;
+        else do;
+            if p = 0 then do;
+                p = length;
+                wrapped = 1;
+            end;
+            p = p - 1;
+        end;
+        if matchat(p) then do;
+            call seek(p + patlen);
+            anchor = p;
+            marking = 1;
+            if wrapped then message = .('Wrapped$');
+            else message = .('Found$');
+            return;
+        end;
+        if d then p = p + 1;
+        n = n - 1;
+    end;
+    message = .('Not found$');
+end search;
+
+pstart:
     /* Copy the drive and 8.3 name from the CCP-provided FCB. */
     call move(12, .fcb, .dest);
     if dest(1) = ' ' then go to invalid;
@@ -530,6 +723,23 @@ start:
     if dest(9) = 'B' and dest(10) = 'A' and dest(11) = 'K' then go to invalid;
     do i = 12 to 35;
         dest(i) = 0;
+    end;
+
+    /*
+     * BDOS 12: AH high nibble is the CPU (1 = 8086), low nibble the OS
+     * family; AL is the BDOS version. Any BDOS from 3.0 blocks on BDOS 6
+     * FDh; older ones poll with FFh. Concurrent family 4 or 6 from 3.1, like
+     * DOS Plus (family 0, 41h), keeps exact file lengths. Other systems use
+     * 128-byte records.
+     */
+    lrbc = 0;
+    waitfn = 255;
+    ident = mon3(12, 0);
+    if low(ident) >= 30h then waitfn = 253;
+    if shr(high(ident), 4) = 1 then do;
+        if ((high(ident) and 0fh) = 4 or (high(ident) and 0fh) = 6)
+            and low(ident) >= 31h then lrbc = 1;
+        if (high(ident) and 0fh) = 0 and low(ident) = 41h then lrbc = 1;
     end;
 
     /* Install a private DMA buffer and size the text arena at startup. */
@@ -548,7 +758,9 @@ start:
     top = 0;
     dirty = 0;
     quitting = 0;
-    message = .('Ctrl-S save   Ctrl-Q quit   Ctrl-B select$');
+    patlen = 0;
+    exactcase = 0;
+    message = .('Ctrl-S save  Ctrl-Q quit  Ctrl-B select  Ctrl-F find$');
     call esc('n');
     call esc('E');
 
@@ -585,6 +797,12 @@ start:
             else call replace(cliplen, 1, 0);
         end;
         else if key = 19 then call save;
+        else if key = 6 then do;
+            if prompt then call search(1);
+            else message = .('Search cancelled$');
+        end;
+        else if key = 14 then call search(1);
+        else if key = 16 then call search(0);
         else if key = 27 then do;
             /* The console sends VT52 escape pairs for these movement keys. */
             key = get;

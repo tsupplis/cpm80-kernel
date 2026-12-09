@@ -29,7 +29,7 @@ cpmio.obj: cpmio.asm Makefile
 
 edix.mod: edix.obj cpmio.obj
 	$(RM) $@
-	$(ISIS) :F3:link 'edix.obj,cpmio.obj,:F3:plm80.lib' to $@
+	$(ISIS) :F3:link 'cpmio.obj,edix.obj,:F3:plm80.lib' to $@
 	test -s $@
 
 %.abs: %.mod Makefile

@@ -40,13 +40,17 @@ with tempfile.TemporaryDirectory() as work:
         assert screen.splitlines()[2].startswith('x'*58 + 'END'), 'wrapped continuation'
         assert screen.splitlines()[22].startswith('ROW TWENTY THREE'), '23rd text row'
         assert 'EDIX  EDIT.TXT' in screen.splitlines()[23], 'combined status and help'
+        # The help text starts in a fixed column: 6 + 12 name + 2 flag + 2 gap.
+        assert screen.splitlines()[23].index('Ctrl-S save') == 22, 'clean status column'
         for key in ['Right', 'z', 'Return']:
             console.send('key ' + key + '\nc 350000')
         # Redraw is asynchronous. Wait for the complete second row.
         console.wait('\nstart')
         for key in ['Backspace', 'Down', 'End']:
             console.send('key ' + key + '\nc 350000')
-        console.wait('END')
+        screen = console.wait('END')
+        assert screen.splitlines()[23].index('Ctrl-S save') == 22, 'modified status column'
+        assert ' *  Ctrl-S' in screen.splitlines()[23], 'modified flag'
         for key in ['Up', 'z', 'Down', 'q']:
             console.send('key ' + key + '\nc 350000')
         console.wait('ENDq')
@@ -55,7 +59,8 @@ with tempfile.TemporaryDirectory() as work:
         console.send('key +Ctrl q -Ctrl')
         console.wait('A>', prompt=True)
         console.command('edix clip.txt')
-        console.wait('Ctrl-B select')
+        screen = console.wait('Ctrl-B select')
+        assert screen.splitlines()[23].index('Ctrl-S save') == 22, 'short name status column'
 
         def keys(*names):
             for name in names:
