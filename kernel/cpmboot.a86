@@ -9,9 +9,9 @@
 ;
 ; Lifetime and memory map. menustart copies [0100h,resident_end) into the
 ; top 16 KiB of conventional memory, then transfers to start at 0100h in
-; that segment. SS:0100h is the downward-growing stack, 0800h is the
-; directory, and 2800h is the allocation-block buffer. Resident code and
-; state must end before 0800h. The target may overwrite the original
+; that segment. SS:0100h is the downward-growing stack, 0900h is the
+; directory, and 2900h is the allocation-block buffer. Resident code and
+; state must end before 0900h. The target may overwrite the original
 ; low-memory copy of this selector as soon as its first block is loaded.
 ;
 ; Disk and file contract. The boot loader's DL selects the medium. For a
@@ -20,10 +20,11 @@
 ; HDMAINT loader at 3000:0000h is still resident; its INT E0h BDOS opens
 ; and reads the file sequentially from the DR partition, user zero. Both
 ; read a CMD-format system file and leave its disk bytes intact. Names
-; set bits in present (1=CPM80, 2=CPM86). A sole file boots immediately,
+; set bits in present (1=CPM80, 2=CP/M-86). CCPM86.SYS has priority over
+; CPM86.SYS as the CP/M-86 system. A sole file boots immediately,
 ; both prompt for 1 or 2 and start CP/M-86 after three seconds without a
-; choice, and neither prints a diagnostic and waits for
-; reset. On a hard disk the image and this selector must both stay clear
+; choice, and neither prints a diagnostic, waits for a key and reboots.
+; On a hard disk the image and this selector must both stay clear
 ; of the loader's 3000h-33FFh paragraphs until the image is complete.
 ;
 ; Handoff. go restores INT 1Eh after a floppy load, sets DS/ES from the
@@ -32,8 +33,8 @@
 ; transition. SS:SP still belongs to the selector and the target
 ; establishes its own stack.
 
-dirbuf	equ	0800h
-trkbuf	equ	2800h
+dirbuf	equ	0900h
+trkbuf	equ	2900h
 hdloader equ	3000h		; HDMAINT label and loader paragraph
 hdlimit	equ	3400h		; first paragraph above its runtime storage
 fcblen	equ	36		; CP/M random-access FCB
@@ -52,10 +53,18 @@ start:	mov	ax,cs
 	jnz	hdprobe86
 	inc	present
 hdprobe86:
+	mov	si,offset namec86
+	call	hdopen
+	jnz	hdprobecp86
+	add	present,2
+	jmp	choose
+hdprobecp86:
 	mov	si,offset name86
 	call	hdopen
 	jnz	choose
 	add	present,2
+	mov	name86p,offset name86
+	mov	msg86p,offset msg86
 	jmp	choose
 fdprobe:
 	call	getgeom
@@ -67,10 +76,18 @@ fdprobe:
 	jnz	probe86
 	inc	present
 probe86:
+	mov	nameptr,offset namec86
+	call	finddir
+	jnz	probecp86
+	add	present,2
+	jmp	choose
+probecp86:
 	mov	nameptr,offset name86
 	call	finddir
 	jnz	choose
 	add	present,2
+	mov	name86p,offset name86
+	mov	msg86p,offset msg86
 choose:
 	mov	al,present
 	cmp	al,1
@@ -80,7 +97,7 @@ choose:
 	cmp	al,3
 	jz	showmenu
 	mov	si,offset missing
-	jmp	fatal
+	jmp	reboot
 showmenu:
 	mov	si,offset menu
 	call	puts
@@ -103,8 +120,10 @@ nokey:	mov	ax,es:word ptr .46ch
 	cmp	ax,55		; three seconds, then CP/M-86
 	jb	readkey
 boot86:
-	mov	nameptr,offset name86
-	mov	msgptr,offset msg86
+	mov	ax,name86p
+	mov	nameptr,ax
+	mov	ax,msg86p
+	mov	msgptr,ax
 	jmps	selected
 boot80:
 	mov	nameptr,offset name80
@@ -116,7 +135,7 @@ selected:
 	jmp	hdload
 fdload:	call	trysys
 	mov	si,offset missing
-	jmp	fatal
+	jmp	reboot
 
 ; Look for the file at nameptr.  Returns if there is none; otherwise it loads
 ; all the extents it can find and does not return.
@@ -197,7 +216,7 @@ hdload:	mov	si,nameptr
 	call	hdopen
 	jz	hdfound
 	mov	si,offset missing
-	jmp	fatal
+	jmp	reboot
 hdfound:
 	mov	si,msgptr
 	call	puts
@@ -509,6 +528,13 @@ fatal:	call	puts
 halt:	sti
 	jmps	halt
 
+; Give the reason nothing can boot, wait for a key and reboot through the
+; processor reset vector.
+reboot:	call	puts
+	xor	ax,ax
+	int	16h
+	jmpf	cs:dword ptr resetvec
+
 ; Print the NUL terminated string at si.
 puts:	lodsb
 
@@ -605,6 +631,9 @@ blksec	dw	0			; and in sectors
 spt	dw	8			; sectors per track
 entry	dw	0			; far pointer to start the program at
 entryseg	dw	0
+resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
+name86p	dw	offset namec86		; CP/M-86 system found, CCPM86 first
+msg86p	dw	offset msgc86		; and its 'Loading' message
 datseg	dw	0			; segment for ds and es at the start
 nameptr	dw	0			; name being looked for
 msgptr	dw	0			; its 'Loading' message
@@ -637,11 +666,13 @@ msgread	db	0dh,0ah,0ah
 	db	'Try another diskette.',0dh,0ah,0
 present	db	0
 name80	db	0,'CPM80   SYS',0
+namec86	db	0,'CCPM86  SYS',0
 name86	db	0,'CPM86   SYS',0
 menu	db	0dh,0ah,'1  CP/M-80',0dh,0ah,'2  CP/M-86 (default)',0dh,0ah,'Select 1 or 2: ',0
 msg80	db	0dh,0ah,'Loading CPM80.SYS',0dh,0ah,0
+msgc86	db	0dh,0ah,'Loading CCPM86.SYS',0dh,0ah,0
 msg86	db	0dh,0ah,'Loading CPM86.SYS',0dh,0ah,0
-missing	db	0dh,0ah,'Missing CPM80.SYS and CPM86.SYS',0dh,0ah,0
+missing	db	0dh,0ah,'Cannot find CP/M system files.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
 badimage db	0dh,0ah,'Invalid system image',0dh,0ah,0
 nomem	db	0dh,0ah,'Not enough memory to boot from hard disk',0dh,0ah,0
 resident_end equ offset $

@@ -84,15 +84,18 @@ def guest(folder):
 
 
 def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
-             hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None):
+             hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None, timeout=20):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
     (folder / 'diskdefs').write_bytes((ROOT / 'media/diskdefs').read_bytes())
     run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
+    # Without a real CP/M-86 system, a renamed CP/M-80 stands in for it.
     files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
-             'CPM80.SYS': system80 or KERNEL / 'cpm80.sys', 'CPM86.SYS': cpm86}
+             'CPM80.SYS': system80 or KERNEL / 'cpm80.sys',
+             'CPM86.SYS': cpm86 or KERNEL / 'cpm80.sys',
+             'CCPM86.SYS': cpm86 or KERNEL / 'cpm80.sys'}
     for name in ('CPM.SYS', *names):
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
@@ -129,7 +132,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
     run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
     cfg = (ROOT / 'media/cpm80.cfg').read_text()
     if cpu:
-        cfg = cfg.replace('model="v20"', f'model="{cpu}"')
+        cfg = re.sub(r'(cpu\s*\{\s*model\s*=\s*)"[^"]*"', rf'\1"{cpu}"', cfg)
     attach_roms(folder)
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
@@ -141,10 +144,10 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
     with guest(folder) as console:
         wait, send, command = console.wait, console.send, console.command
         if key:
-            wait('Select 1 or 2')
+            wait('Select 1 or 2', timeout=timeout)
             if key != 'timeout':
                 send('key ' + key)
-        screen = wait(expected)
+        screen = wait(expected, timeout=timeout)
         if not key:
             assert 'Select 1 or 2' not in screen, screen
         if expected == 'CP/M-80 V2.2 U0':
@@ -544,7 +547,7 @@ def main():
         print('PASS selector rejects truncated code group', flush=True)
     with tempfile.TemporaryDirectory() as folder:
         run_case(Path(folder), KERNEL / 'cpm80.sys', (), None,
-                 'Press a key to reboot.', cpu='8088')
+                 'Press a key to reboot.', cpu='8088', timeout=5)
     print('PASS direct CP/M-80 rejects a non V20/V30 CPU', flush=True)
     cases = [('direct CP/M-80', KERNEL / 'cpm80.sys', (), None, cpm80),
              ('direct CP/M-86', cpm86, (), None, 'A>'),
@@ -553,12 +556,22 @@ def main():
              ('select CP/M-86', None, both, '2', 'A>'),
              ('timeout CP/M-86', None, both, 'timeout', 'A>'),
              ('select CP/M-80', None, both, '1', cpm80),
-             ('neither file', None, (), None, 'Missing CPM80.SYS and CPM86.SYS')]
+             ('neither file', None, (), None, 'Press a key to reboot.')]
     for label, direct, names, key, expected in cases:
         if not cpm86 and (label == 'direct CP/M-86' or 'CPM86.SYS' in names):
             continue
         with tempfile.TemporaryDirectory() as folder:
-            run_case(Path(folder), direct, names, key, expected, cpm86=cpm86)
+            run_case(Path(folder), direct, names, key, expected, cpm86=cpm86,
+                     timeout=5 if label == 'neither file' else 20)
+        print(f'PASS {label}', flush=True)
+    # CCPM86.SYS is the CP/M-86 system whenever it is present.
+    for label, names, key, expected in (
+            ('only CCPM86.SYS', ('CCPM86.SYS',), None, 'Loading CCPM86.SYS'),
+            ('only CPM86.SYS', ('CPM86.SYS',), None, 'Loading CPM86.SYS'),
+            ('CCPM86.SYS before CPM86.SYS', ('CPM86.SYS', 'CCPM86.SYS'), None, 'Loading CCPM86.SYS'),
+            ('select CCPM86.SYS', ('CPM80.SYS', 'CCPM86.SYS'), '2', 'Loading CCPM86.SYS')):
+        with tempfile.TemporaryDirectory() as folder:
+            run_case(Path(folder), None, names, key, expected, timeout=5)
         print(f'PASS {label}', flush=True)
 
 

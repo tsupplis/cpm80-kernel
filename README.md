@@ -43,18 +43,22 @@ For Z80 software such as Turbo Pascal, type `RUNZ80 TURBO` at the same prompt. A
 All three configurations use the same CP/M-86 boot sector and loader. The
 loader searches for `cpm.sys` across user areas 0–15. Install a single
 copy in user 0 to keep the boot choice unambiguous. The selector searches
-user 0 for its two kernels. Use a copy of the OS floppy when changing configurations.
+user 0 for its kernels. Use a copy of the OS floppy when changing configurations.
 
 | Configuration | Install as `cpm.sys` | Other system files in user 0 |
 | --- | --- | --- |
 | Dedicated CP/M-86 | A byte-for-byte copy of **your own** CP/M-86 `cpm.sys` | None required |
 | Dedicated CP/M-80 (shipped default) | A byte-for-byte copy of this project's `kernel/cpm80.sys` | None required |
-| CP/M-Boot selector | A byte-for-byte copy of this project's `cpmboot.sys` | Copy this project's kernel as `cpm80.sys` and **your own unchanged CP/M-86 kernel** as `cpm86.sys` |
+| CP/M-Boot selector | A byte-for-byte copy of this project's `cpmboot.sys` | Copy this project's kernel as `cpm80.sys` and **your own unchanged CP/M-86 kernel** as `cpm86.sys`, or a CCP/M-86 kernel as `ccpm86.sys` |
+
+The selector takes either `ccpm86.sys` or `cpm86.sys` as its CP/M-86 system.
+If both exist, `ccpm86.sys` is used.
 
 With both kernels installed, the selector offers **1 for CP/M-80** and
-**2 for CP/M-86**. Without a key press it starts CP/M-86 after three seconds.
+**2 for CP/M-86** (or CCP/M-86). Without a key press it starts CP/M-86 after three seconds.
 With one installed it starts that kernel automatically.
-With neither installed it reports the missing files. Each kernel starts in
+With none installed it reports that it cannot find the system files, waits for
+a key and reboots. Each kernel starts in
 native x86 mode. CP/M-80 then enters V20 8080 mode.
 
 The loader enters the CMD code group at offset 2500h in x86 mode. The CP/M-80 startup in `kernel/cpm80.a86` owns the V20 transition and a 64 KiB 8080 address space. The 8080 BIOS in `kernel/v20bios.asm` calls native console and disk services. The console reserves 24 rows for programs and the last row for the bright-yellow status text (`CP/M-80 V2.2 U0` at startup). The number after U identifies the active CP/M user area. It implements the CP/M-86 VT52 cursor, erase, scroll, attribute and function-key controls.
