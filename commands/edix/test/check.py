@@ -29,6 +29,11 @@ with tempfile.TemporaryDirectory() as work:
     run(*copy, 'seed.txt', '0:EDIT.TXT')
     (folder / 'clip.txt').write_bytes(b'first\r\nlast\r\n\x1a')
     run(*copy, 'clip.txt', '0:CLIP.TXT')
+    (folder / 'plain.txt').write_bytes(b'original\x1a')
+    for name, flag in [('hidden', 's'), ('locked', 'r')]:
+        run(*copy, 'plain.txt', '0:' + name + '.txt')
+        run('cpmchattr', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
+            flag, '0:' + name + '.txt')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     attach_roms(folder)
     (folder / 'test.cfg').write_text((ROOT / 'media/cpm80.cfg').read_text() +
@@ -77,7 +82,26 @@ with tempfile.TemporaryDirectory() as work:
         console.wait('Saved')
         keys('+Ctrl q -Ctrl')
         console.wait('A>', prompt=True)
+        for name, expected in [('hidden', 'Saved'), ('locked', 'Read-only file')]:
+            console.command('edix ' + name + '.txt')
+            console.wait('Ctrl-S save')
+            keys('z', '+Ctrl s -Ctrl')
+            console.wait(expected)
+            keys('+Ctrl q -Ctrl')
+            if name == 'locked':
+                console.wait('Unsaved edits')
+                keys('+Ctrl q -Ctrl')
+            console.wait('A>', prompt=True)
     run(sys.executable, twist, 'untwist', 'boot.img', 'readback.img')
+    directory = subprocess.check_output(
+        ['cpmls', '-T', 'raw', '-f', 'cpm86-320', '-A', 'readback.img'],
+        cwd=folder, text=True).lower().splitlines()
+    assert any('s' in line.split()[0] for line in directory if line.endswith(' hidden.txt'))
+    assert not any(line.endswith(('.$$$', '.bak')) for line in directory)
+    for name, text in [('hidden', b'zoriginal'), ('locked', b'original')]:
+        run(*copy[:-1], 'readback.img', '0:' + name + '.txt', 'actual.txt')
+        assert (folder / 'actual.txt').read_bytes().split(b'\x1a')[0] == text
+    print('PASS EDIX V20 system attribute, read-only refusal and final line')
     run(*copy[:-1], 'readback.img', '0:EDIT.TXT', 'actual.txt')
     assert (folder / 'actual.txt').read_bytes().split(b'\x1a')[0] == original.replace(b'start', b'zstart').replace(b'x'*138, b'x'*61+b'z'+b'x'*77).replace(b'END', b'ENDq')
     run(*copy[:-1], 'readback.img', '0:CLIP.TXT', 'clipout.txt')

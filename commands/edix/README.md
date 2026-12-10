@@ -82,3 +82,10 @@ Cursor keys in the prompt are ignored, and a bare Esc is not a cancel key.
 Saving writes a `.$$$` file first and keeps the previous version as `.BAK`
 until the new file is in place; the backup is then deleted. If a stray `.$$$`
 or `.BAK` file already exists, the save is refused.
+
+EDIX preserves an unterminated final line. It refuses to save a read-only
+destination and retains the SYS and user attribute bits on replacement.
+Before replacing an existing file, EDIX rereads it and checks its CRC-32
+against the version opened or last saved. A changed or missing file leaves
+the edits in memory. This is an optimistic check using CP/M file operations,
+which do not provide an atomic compare-and-replace.

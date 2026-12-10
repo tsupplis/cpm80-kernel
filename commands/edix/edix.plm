@@ -44,9 +44,9 @@ declare (dirty, exists, quitting, key, i, used, rc) byte;
 /*
  * lrbc is set when BDOS 12 reports a kernel with CP/M 3 exact file lengths
  * (last-record byte count). exact is the byte count of the final record
- * written by save. hasexact and remain describe the file being loaded.
+ * written by save. hasexact selects the record countdown during loading.
  */
-declare (lrbc, exact, hasexact) byte, (ident, remain) address;
+declare (lrbc, exact, hasexact) byte, ident address;
 
 /*
  * waitfn is the BDOS 6 input request used by get. FFh polls and returns 0
@@ -310,69 +310,117 @@ end namecopy;
  * With exact lengths (lrbc) the text also ends at the recorded byte count,
  * so padding after it is never examined.
  */
-loadfile: procedure byte;
-    declare (r, j, c, cr, n) byte;
+/* CRC-32 of the disk records, excluding unused bytes on exact-length
+ * systems. Keep the loaded revision separate until installation succeeds. */
+declare (sumlo, sumhi, oldlo, oldhi, newlo, newhi) address;
+declare attr(12) byte, sizefcb(36) byte;
+
+checksum: procedure(n);
+    declare (n, j, k, digit) byte;
+    declare clot(16) address data(0000h,1064h,20c8h,30ach,4190h,51f4h,6158h,713ch,
+        8320h,9344h,0a3e8h,0b38ch,0c2b0h,0d2d4h,0e278h,0f21ch);
+    declare chit(16) address data(0000h,1db7h,3b6eh,26d9h,76dch,6b6bh,4db2h,5005h,
+        0edb8h,0f00fh,0d6d6h,0cb61h,9b64h,86d3h,0a00ah,0bdbdh);
+    j = 0;
+    do while j < n;
+        sumlo = sumlo xor dma(j);
+        do k = 1 to 2;
+            digit = low(sumlo) and 15;
+            sumlo = (shr(sumlo,4) or shl(sumhi,12)) xor clot(digit);
+            sumhi = shr(sumhi,4) xor chit(digit);
+        end;
+        j = j + 1;
+    end;
+end checksum;
+
+/* scanonly verifies the current disk revision without touching the gap.
+ * Continue hashing after a text EOF so changes to later records count. */
+loadfile: procedure(scanonly) byte;
+    declare scanonly byte, (r, j, c, cr, n, ended, zerotail) byte;
     call namecopy(.active);
-    /* FCB byte 32 = FFh asks open to return the last-record byte count. */
     if lrbc then active(32) = 255;
-    exists = mon2(15, .active) <> 255;
-    if not exists then return 1;
-    hasexact = 0;
+    r = mon2(15, .active);
+    if r = 255 then do;
+        if scanonly then return not exists;
+        exists = 0;
+        return 1;
+    end;
+    if not scanonly then exists = 1;
+    do j = 1 to 11;
+        attr(j) = active(j) and 80h;
+    end;
+    sumlo, sumhi = 0ffffh;
+    hasexact = lrbc;
     if lrbc then do;
         n = active(32);
         active(32) = 0;
-        /* BDOS 35 returns the record count in the random record field. */
-        call namecopy(.tmp);
-        rc = mon2(35, .tmp);
-        if tmp(35) = 0 and tmp(34) < 2 and n <= 128 then do;
-            remain = shl(double(tmp(34)), 8) + tmp(33);
-            if remain <> 0 then do;
-                if n = 0 then n = 128;
-                remain = (remain - 1) * 128 + n;
-            end;
-            hasexact = 1;
-        end;
+        call namecopy(.sizefcb);
+        if mon2(35, .sizefcb) = 255 then go to badload;
+        /* An edit buffer can contain fewer than 64K characters, but CR/LF
+         * conversion can shrink a larger disk file. Count records in the
+         * 24-bit random record field instead of a 16-bit byte count. */
+        if n > 128 then go to badload;
+        if n = 0 then n = 128;
     end;
+    ended, zerotail = 0;
     cr = 0;
     do while (r := mon2(20, .active)) = 0;
-        do j = 0 to 127;
-            if hasexact then do;
-                if remain = 0 then go to loaded;
-                remain = remain - 1;
+        used = 128;
+        if hasexact then do;
+            if (sizefcb(33) or sizefcb(34) or sizefcb(35)) = 0 then go to badload;
+            if sizefcb(33) = 0 then do;
+                if sizefcb(34) = 0 then sizefcb(35) = sizefcb(35) - 1;
+                sizefcb(34) = sizefcb(34) - 1;
             end;
+            sizefcb(33) = sizefcb(33) - 1;
+            if (sizefcb(33) or sizefcb(34) or sizefcb(35)) = 0 then used = n;
+        end;
+        call checksum(used);
+        if zerotail then go to badload;
+        if not (scanonly or ended) then do j = 0 to used - 1;
             c = dma(j);
-            if c = 26 then go to loaded;
+            if c = 26 then do;
+                ended = 1;
+                go to nextrecord;
+            end;
             if c = 0 then do;
-                /* Accept only a zero tail followed by physical EOF. */
-                do while j < 127;
+                do while j + 1 < used;
                     j = j + 1;
-                    if dma(j) <> 0 then return 0;
+                    if dma(j) <> 0 then go to badload;
                 end;
-                if mon2(20, .active) <> 1 then return 0;
-                go to loaded;
+                zerotail = 1;
+                go to nextrecord;
             end;
             if cr and c <> 10 then do;
-                if lo = hi then return 0;
+                if lo = hi then go to badload;
                 memory(lo) = 13;
                 lo = lo + 1;
             end;
             cr = c = 13;
             if not cr then do;
-                if lo = hi then return 0;
+                if lo = hi then go to badload;
                 memory(lo) = c;
                 lo = lo + 1;
             end;
         end;
+nextrecord:
     end;
-    if r <> 1 then return 0;
-
-loaded:
+    if r <> 1 then go to badload;
+    if hasexact then
+        if (sizefcb(33) or sizefcb(34) or sizefcb(35)) <> 0 then go to badload;
+    if mon2(16, .active) = 255 then return 0;
+    if scanonly then return exists and (sumlo = oldlo) and (sumhi = oldhi);
+    oldlo = sumlo;
+    oldhi = sumhi;
     if cr then do;
         if lo = hi then return 0;
         memory(lo) = 13;
         lo = lo + 1;
     end;
-    return mon2(16, .active) <> 255;
+    return 1;
+badload:
+    rc = mon2(16, .active);
+    return 0;
 end loadfile;
 
 /* Append a byte to DMA and write each complete record to the temp file. */
@@ -381,6 +429,7 @@ emit: procedure(c) byte;
     dma(used) = c;
     used = used + 1;
     if used = 128 then do;
+        call checksum(128);
         used = 0;
         return mon2(21, .tmp) = 0;
     end;
@@ -396,6 +445,15 @@ end emit;
 save: procedure;
     declare p address, c byte;
     if exists and not dirty then return;
+    /* Search before creating scratch: a read-only rename can warm boot
+     * CP/M 2.2 instead of returning an error to the caller. */
+    call namecopy(.active);
+    rc = mon2(17, .active);
+    if rc <> 255 then do;
+        if not exists then go to conflict;
+        if (dma(shl(rc and 3, 5) + 9) and 80h) <> 0 then go to readonly;
+    end;
+    else if exists then go to conflict;
     call namecopy(.tmp);
     call move(3, .('$$$'), .tmp(9));
     call namecopy(.backup);
@@ -403,6 +461,7 @@ save: procedure;
     if mon2(17, .tmp) <> 255 or mon2(17, .backup) <> 255 then go to busy;
     if mon2(22, .tmp) = 255 then go to failed;
     used = 0;
+    sumlo, sumhi = 0ffffh;
     p = 0;
     do while p < length;
         c = ch(p);
@@ -412,17 +471,18 @@ save: procedure;
         end;
         if not emit(c) then go to partial;
     end;
-    if length <> 0 then
-        if ch(length - 1) <> 10 then do;
-            if not emit(13) then go to partial;
-            if not emit(10) then go to partial;
-        end;
-    /* End the text and fill the final disk record with Ctrl-Z. */
-    if not emit(26) then go to partial;
-    exact = used;
-    do while used <> 0;
-        if not emit(26) then go to partial;
+    dma(used) = 26;
+    used = used + 1;
+    exact = used mod 128;
+    if lrbc then call checksum(used);
+    do while used < 128;
+        dma(used) = 26;
+        used = used + 1;
     end;
+    if not lrbc then call checksum(128);
+    if mon2(21, .tmp) <> 0 then go to partial;
+    newlo = sumlo;
+    newhi = sumhi;
     if mon2(16, .tmp) = 255 then go to failed;
 
     /*
@@ -440,25 +500,61 @@ save: procedure;
         if mon2(30, .active) = 255 then go to failed;
     end;
 
+    /* Check again with our completed scratch file in place, before
+     * touching the destination. A conflicting save retains the edit buffer. */
+    if not loadfile(1) then do;
+        rc = mon2(19, .tmp);
+        go to conflict;
+    end;
+    if exists and attr(9) <> 0 then do;
+        rc = mon2(19, .tmp);
+        go to readonly;
+    end;
+
     /* The new name occupies bytes 16 through 27 of a BDOS rename FCB. */
     call namecopy(.active);
     if exists then do;
+        /* Rename copies the destination name including attribute bits.
+         * Preserve F1-F4 and SYS. A modified file clears the archive bit. */
+        do i = 1 to 4;
+            backup(i) = backup(i) or attr(i);
+        end;
+        backup(10) = backup(10) or attr(10);
         call move(12, .backup, .active(16));
         if mon2(23, .active) = 255 then go to failed;
     end;
     call move(12, .dest, .tmp(16));
+    if exists then do;
+        do i = 1 to 4;
+            tmp(16+i) = tmp(16+i) or attr(i);
+        end;
+        tmp(26) = tmp(26) or attr(10);
+    end;
     if mon2(23, .tmp) = 255 then do;
         if exists then do;
             call move(12, .dest, .backup(16));
+            do i = 1 to 11;
+                backup(16+i) = backup(16+i) or attr(i);
+            end;
             rc = mon2(23, .backup);
         end;
         go to failed;
     end;
+    oldlo = newlo;
+    oldhi = newhi;
     dirty = 0;
     message = .('Saved$');
     if exists then
         if mon2(19, .backup) = 255 then message = .('Saved; backup retained$');
     exists = 1;
+    return;
+
+readonly:
+    message = .('Read-only file - save refused$');
+    return;
+
+conflict:
+    message = .('Disk file changed or unreadable - save refused$');
     return;
 
 partial:
@@ -750,7 +846,7 @@ pstart:
     lo = 0;
     cliplen = 0;
     marking = 0;
-    if not loadfile then do;
+    if not loadfile(0) then do;
         call print(.('Cannot load complete file$'));
         go to finish;
     end;
