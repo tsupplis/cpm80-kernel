@@ -47,6 +47,7 @@ query:  call    0
         ora     a
         jz      usage
         lxi     d,work
+        mvi     c,0             ; require an exact program name
         call    parse
         jc      usage
         push    h               ; position of guest arguments
@@ -84,9 +85,9 @@ opened: pop     h
         ; Make the two default FCB headers before shifting the counted tail.
         push    h
         lxi     d,fcb
-        call    parse
+        call    argument
         lxi     d,fcb+16
-        call    parse
+        call    argument
         xra     a
         sta     fcb+32
         pop     h
@@ -112,25 +113,28 @@ copy:   mov     a,m
         dcr     b
         jnz     copy
         jmp     pump
-; Read records below the CCP, with the original CCP's load ceiling.
-; A short diagnostic and warm boot also cover a failed or empty image.
+; Load 0100h through the byte below the page-aligned work area.
+; This code runs at pump, so all internal targets must be relocated.
 reader: lxi     sp,0ea00h
         lxi     h,100h
 rdloop: push    h
         xchg
-        mvi     c,26
-        call    bdos
-        lxi     d,work
-        mvi     c,20
-        call    bdos
+        call    pump+readrec-reader
         pop     h
         ora     a
         jnz     pump+eof-reader
         lxi     d,128
         dad     d
         mov     a,h
-        cpi     0e2h
+        cpi     work shr 8
         jc      pump+rdloop-reader
+        ; Exactly full: probe for EOF without reading over the FCB or
+        ; this loader. Only an oversized file can overwrite the tail,
+        ; and in that case we warm boot without entering the guest.
+        lxi     d,tail
+        call    pump+readrec-reader
+        dcr     a
+        jz      pump+ready-reader
 badload:lxi     d,pump+badmsg-reader
         mvi     c,9
         call    bdos
@@ -148,10 +152,30 @@ ready:  lxi     d,tail
         call    bdos
         mvi     a,3dh
 enter:  jmp     0               ; the CBIOS warm boots on return
+readrec:mvi     c,26            ; DE = DMA address for one record
+        call    bdos
+        lxi     d,work
+        mvi     c,20
+        jmp     bdos
 badmsg: db      'RUNZ80: bad load.$'
 endrd:
-; Parse one default FCB header, padding with blanks and expanding '*'.
-; HL advances through the operand, DE points at a 16-byte header.
+; Default arguments use CCP delimiters and truncate each field. Leave
+; the counted tail intact for programs that parse their own arguments.
+; An invalid drive leaves the header blank. Skip the malformed operand
+; so the second FCB cannot pick up a fragment of the first.
+argument:
+        mvi     c,1
+        call    parse
+        rnc
+skiparg:mov     a,m
+        ora     a
+        rz
+        cpi     ' '
+        rz
+        inx     h
+        jmp     skiparg
+; HL scans the operand, DE points at a 16-byte header. C=0 requires
+; a complete 8.3 program name. Carry reports a malformed operand.
 parse:  push    d
         xra     a
         stax    d
@@ -199,7 +223,10 @@ nodrv:  inx     d
         mvi     b,3
         call    field
         rc
-parsed: mov     a,m
+parsed: mov     a,c
+        ora     a
+        rnz                     ; leave the CCP delimiter for the next scan
+        mov     a,m
         ora     a
         rz
         cpi     ' '
@@ -213,11 +240,32 @@ field:  mov     a,m
         jz      advance
         cpi     '.'
         jz      advance
-        mov     a,b
+        mov     a,c
+        ora     a
+        jz      width
+        mov     a,m
+        cpi     '='
+        jz      advance
+        cpi     5fh             ; CCP left arrow
+        jz      advance
+        cpi     ':'
+        jz      advance
+        cpi     ';'
+        jz      advance
+        cpi     '<'
+        jz      advance
+        cpi     '>'
+        jz      advance
+width:  mov     a,b
+        ora     a
+        jnz     store
+        mov     a,c
         ora     a
         stc
-        rz
-        mov     a,m
+        rz                      ; reject a truncated executable name
+        inx     h               ; discard excess argument bytes up to delimiter
+        jmp     field
+store:  mov     a,m
         inx     h
         cpi     '*'
         jz      star
@@ -230,6 +278,7 @@ stars:  stax    d
         inx     d
         dcr     b
         jnz     stars
+        jmp     field
 advance:mov     a,b
         ora     a
         rz

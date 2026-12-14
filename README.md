@@ -4,7 +4,7 @@
 
 Command-line editing with recall and EDIX, a full-screen text editor, command search in user 0, make this venerable system easier to use every day, whether you’re correcting a command or revising a program.
 
-The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. In practices, CP/M-816 should run all the 8080 CP/M-2.2 applications too and it comes with its own runz80.cmd emullator. So the CP/M-80 boot is essentially a system integration and OS regression system.
+The OS floppies boot the standalone CP/M-80 kernel by default. The release includes CP/M-80 and its optional 8086 boot selector. It can overlay a deployment of [CP/M-816](https://github.com/tsupplis/cpm86-kernel) on hard drive or floppy. CP/M-816 should also run all 8080 CP/M 2.2 applications. Both systems offer **ultra fast** Z80 emulation through `RUNZ80.COM` on CP/M-80 and `RUNZ80.CMD` on CP/M-816. So the CP/M-80 boot is essentially a system integration and OS regression system.
 
 CP/M-80 reads and writes all the disk formats of CP/M-86 and can create floppies but rely on CP/M-86 to manage hard disks. A simplified hard drive maintenance tool will be added to CP/M-80 to have full autonomy.
 
@@ -80,10 +80,12 @@ back to `b:myprog.com` if absent. An explicit extension, as in
 commands still run in hardware 8080 mode. `VER80` reports `Machine (8080)`;
 `RUNZ80 VER80` reports `Machine (Z80)`.
 
-The x86 interpreter and its
-registers occupy native memory outside the 64 KiB CP/M bank. The guest
-starts at 0100h, uses the installed 8080 BDOS and CBIOS, and retains the
-58.25 KiB TPA. Warm boot returns to the hardware CCP. Z80 port reads
+RUNZ80 loads up to 56 KiB (448 records) at 0100h through E0FFh. An empty
+or oversized file produces `RUNZ80: bad load.` and returns to the CCP.
+Once loaded, the program can reuse the CCP slot for a total of 58.25 KiB
+of TPA. The interpreter and its registers reside outside the 64 KiB CP/M
+bank. The guest uses the installed 8080 BDOS and CBIOS. Warm boot
+restores the CCP and returns to hardware 8080 mode. Z80 port reads
 return FFh, writes are ignored, and hardware interrupts are not emulated.
 
 ### Command-line editing

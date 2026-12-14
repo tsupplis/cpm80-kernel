@@ -7,9 +7,10 @@
 ;
 ; Resident memory. CS:0000 contains the installed CCP, BDOS and CBIOS in
 ; map80.lib order. Cold start copies them into bank:ccpbase. Programs can
-; overwrite the CCP when using the TPA, so warm boot copies back just its
-; 0800h bytes and the six-byte BDOS serial prefix. The native stack grows down from CS:2500h. The execution
-; bank and native resident area must never overlap.
+; overwrite the CCP when using the TPA. Warm boot restores the entire
+; CCP slot (ccpbase to dosbase) and the six-byte BDOS serial prefix.
+; The native stack grows down from CS:2500h. The execution bank and
+; native resident area must never overlap.
 ;
 ; Mode ownership. INT vector 80h points to bank:biobase. BRKEM 80h enters
 ; the 8080 cold-boot jump there. Vector 82h points back to trap in this
