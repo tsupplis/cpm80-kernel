@@ -1,5 +1,9 @@
 # CP/M-80 2.2 for IBM PCs and compatibles with a NEC V20/V30
 
+Releases include ready-to-boot disk images. The distribution builds from source. Deep code reviews and bug fixing has been performed.
+
+## Synopsis
+
 - CP/M-80 boots standalone by default. The optional 8086 selector adds dual boot to an existing [CP/M-816](https://github.com/tsupplis/cpm86-kernel) floppy or hard disk.
 - Both systems run CP/M 2.2 applications. Booting CP/M-80 separately also allows integration and regression testing.
 - The V20/V30 runs 8080 code directly with 80 KiB of RAM. The resident Z80 interpreter requires 84 KiB.
