@@ -1,12 +1,21 @@
-# CP/M-80 2.2 for the IBM PC (NEC V20/V30)
+# CP/M-80 2.2 for IBM PCs and compatibles with a NEC V20/V30
 
-CP/M-80 boots on its own or alongside [CP/M-816](https://github.com/tsupplis/cpm86-kernel).
-The V20/V30 runs 8080 code directly. A resident interpreter runs Z80 programs.
+CP/M-80 runs standalone or as an add-on to CP/M-86. The floppies boot CP/M-80 by default.
+The optional 8086 boot selector lets you add CP/M-80 to an existing [CP/M-816](https://github.com/tsupplis/cpm86-kernel) floppy or hard disk.
 
-**RAM** 80 KiB minimum, 84 KiB for Z80 programs. **TPA** 58.25 KiB in either mode.
+Both systems run 8080 applications. A separate CP/M-80 boot also supports integration and regression testing.
+The CCP offers command-line editing, recall and command lookup in user 0. EDIX provides full-screen editing.
 
-Releases include bootable disk images (`disks.zip`). To build from source, see
-[Build instructions and regression checks](BUILD.md). The [CP/M 2.2 patch notes](patches.md) document the fixes.
+The V20/V30 runs 8080 code directly. For Z80 software, try `RUNZ80 TURBO` (`RUNZ80.COM` on CP/M-80, `RUNZ80.CMD` on CP/M-816).
+Use `.ZPM` to distinguish Z80 programs from `.COM` files of the same name.
+
+CP/M-80 needs 80 KiB of RAM, or 84 KiB with the resident Z80 interpreter.
+Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
+
+CP/M-80 reads and writes CP/M-86 disks and formats floppies. Use CP/M-86 to manage hard disks until the planned CP/M-80 utility is available.
+
+Releases include bootable images in `disks.zip` and fixes from a detailed code review.
+[Build from source and run regression checks](BUILD.md) · [CP/M 2.2 patch notes](patches.md)
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
