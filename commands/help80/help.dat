@@ -440,6 +440,37 @@
   matching files on the default or specified user number and drive.
   (See Commands).
 
+  ///1GO80
+
+     GO80
+     GO80 [Q]
+
+  Run GO80.CMD from single-user PC CP/M-86 or CP/M-816 on a V20/V30.
+  GO80 does not run under Concurrent CP/M-86.
+
+  Save and close files, stop resident programs and copy any files
+  you need from M: to disk.  The restart erases the M: RAM disk.
+  GO80 asks for confirmation if M: is configured.  Use [Q or [Q]
+  to skip only that question.
+
+  Make the BIOS boot drive current.  User 0 must contain the boot
+  selector as CPM.SYS and the CP/M-80 kernel as CPM80.SYS.
+  GO80 requests a warm restart into CP/M-80, skipping the menu once.
+
+  ///1GO86
+
+     GO86
+
+  Run GO86.COM directly from the updated CP/M-80 prompt on a V20/V30.
+  It cannot run under RUNZ80 or CP/M-816's 8080 emulation.
+
+  Save and close files and make the BIOS boot drive current.  User 0
+  must contain the boot selector as CPM.SYS and the single-user
+  CP/M-86 or CP/M-816 kernel as CPM86.SYS.
+
+  GO86 requests a warm restart, skipping the menu once.  It selects
+  CPM86.SYS even when CCPM86.SYS is present.
+
   ///1HELP80
 
   Syntax:

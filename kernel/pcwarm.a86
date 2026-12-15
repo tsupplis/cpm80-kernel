@@ -1,0 +1,60 @@
+; Native CP/M-80 CALLN 82h, A=3Bh. BC='GO', DE=0 probes the
+; interface, DE='86' prepares a warm restart. AH is the ROM unit
+; selected by the last SELDSK. All writes complete synchronously.
+	cseg
+	include pcio.lib
+	org	warmorg
+	jmp	prepare
+	org	warmorg+3
+	jmp	finish
+
+prepare:
+	cmp	cx,474fh
+	jne	refuse
+	or	dx,dx
+	jnz	restart
+	mov	al,86h
+	ret
+refuse:	mov	al,1
+	ret
+restart:
+	cmp	dx,3836h
+	jne	refuse
+	or	ah,ah
+	jz	ready
+	cmp	ah,80h
+	je	ready
+	cmp	ah,81h
+	je	ready
+	mov	al,2		; the floppy bootstrap only supports A:
+	ret
+
+; Return via IRET. The caller must execute RETEM before warm POST
+; or the next BRKEM (including a CP/M-86 .COM) can fail.
+ready:	mov	cs:unit,ah
+	xor	al,al
+	ret
+unit	db	0ffh
+
+; RETEM resumes after BRKEM with DS still addressing the guest bank.
+; An unsolicited RETEM retains the original halt behaviour.
+finish:	mov	ah,cs:unit
+	cmp	ah,0ffh
+	je	refuse
+	cmp	cx,474fh
+	jne	refuse
+	cmp	dx,3836h
+	jne	refuse
+	cli
+	xor	bx,bx
+	mov	es,bx
+	mov	al,2
+	mov	es:word ptr .9004h,ax
+	not	ax
+	mov	es:word ptr .9006h,ax
+	mov	es:word ptr .9002h,314dh
+	mov	es:word ptr .9000h,5043h
+	mov	es:word ptr .472h,1234h
+	db	0eah
+	dw	0,0ffffh
+	end

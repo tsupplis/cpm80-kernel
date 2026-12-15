@@ -58,6 +58,8 @@ All guest writes go to disposable copies.
 
 ```sh
 python3 tests/cpmboot.py
+python3 tests/go80.py
+python3 tests/go86.py
 python3 tests/cpmboot.py --media
 python3 tests/cpmboot.py --dform
 python3 commands/runz80/test/runz80.py
@@ -73,6 +75,54 @@ The image must be bootable (created by HDMAINT). When its volume is larger than
 python3 tests/cpmboot.py --cpm86 "$CPM86_SYS"
 python3 tests/cpmboot.py --hard "$CPM86_HD_IMAGE" --cpm86 "$CPM86_SYS" --pip86 "$CPM86_PIP"
 ```
+
+## GO80 and GO86 warm restarts
+
+Build with `make -C kernel cpmboot.sys cpm80.sys` and
+`make -C commands/go80 check`, then `make -C commands/go86 check`.
+The GO80 tests use the local reference
+image by default. Pass `--cpm86 FILE` for another single-user PC build.
+They exercise a floppy warm boot, RAM disk confirmation, interrupt vector
+initialization, and a C: request when the BIOS boots A:. The synthetic
+hard disk has no bootstrap. Test an actual hard-disk restart separately.
+
+GO80 reads both system files in user 0 of the current drive, checking
+the absolute CODE groups, record counts, CP/M-80 CBIOS and entry, and
+the CPMBOOT1 identifier at selector CODE:2502h. These are structural
+checks. There is no checksum for an ordinary CP/M-80 system image.
+Reading both files normally displaces the PC BIOS write-back cache.
+If DSK_DIRTY is still set at handoff, GO80 cancels the restart.
+On cancellation, WBOOT would discard a pending write. On a supported
+physical drive GO80 first uses BDOS 50 to read through the BIOS cache,
+starting at the first directory track. If the cache stays dirty after
+two tracks, GO80 asks the user to retry. BDOS 13 discards floppy writes
+and function 48 is a no-op on these PC BIOSes. An ignored I/O error
+cannot be detected reliably once the BIOS has cleared the dirty flag.
+
+The M: prompt tests change one cached byte in PCE and mark the track
+dirty. For both answers they compare the entire disposable floppy
+against the expected image after GO80 returns to the prompt.
+
+GO86 requires CP/M-80 2.2, the DF32 and Z802 gates, and a positive
+response to CALLN 82h function 3Bh. It reads both files from user 0 on
+the current drive and checks the CODE group, length, CP/M-86 BIOS jump
+table and selector tag `CPMBOOT1GO86`. The CP/M-80 BIOS completes writes
+synchronously. Function 3Bh saves the selected ROM drive and returns via
+IRET. GO86 executes RETEM to complete the kernel's BRKEM before restarting.
+Resetting inside CALLN left PCE unable to start another 8080 program.
+The round-trip tests run VER80.COM in CP/M-816 before returning via GO80.
+One case sets the attribute bits on both kernel names with CCPM86.SYS
+also installed. The selector ignores those bits and still requires user 0.
+
+With interrupts disabled, the native code writes eight bytes at 0000:9000, outside
+the boot sector, selector and loader work areas. The format is ASCII
+`CPM1`, choice (01h for CPM80.SYS or 02h for CPM86.SYS), physical BIOS
+drive, then the bitwise complements of the choice and drive. The code
+sets 0040:0072 to 1234h and jumps to FFFF:0000.
+On entry the selector clears a signed request before checking the
+complement, drive and choice. It honors the request only if the requested
+file is present. Missing or invalid requests leave normal selection intact.
+This requires a BIOS that preserves the request through warm POST.
 
 ## Tracking CP/M-86 EXP changes
 

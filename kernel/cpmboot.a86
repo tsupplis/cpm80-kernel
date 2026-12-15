@@ -89,7 +89,31 @@ probecp86:
 	mov	name86p,offset name86
 	mov	msg86p,offset msg86
 choose:
+	; GO86 always means single-user CP/M-86. If CCP/M won the
+	; normal probe, look for CPM86.SYS before overriding the menu.
+	cmp	request,2
+	jne	maybe80
+	test	present,2
+	jz	usual
+	cmp	name86p,offset name86
+	je	boot86
+	mov	si,offset name86
+	test	bootdl,80h
+	jz	fdexact
+	call	hdopen
+	jmps	exact
+fdexact:
+	mov	nameptr,si
+	call	finddir
+exact:	jnz	usual
+	mov	name86p,offset name86
+	mov	msg86p,offset msg86
+	jmps	boot86
+maybe80:
 	mov	al,present
+	test	al,request
+	jnz	boot80
+usual:	mov	al,present
 	cmp	al,1
 	jz	boot80
 	cmp	al,2
@@ -205,8 +229,6 @@ endext:	; An incomplete directory entry cannot precede more file data.
 	cmp	al,exmask
 	jne	shortfile
 	call	bumpext
-	mov	al,'.'
-	call	putc
 	jmp	extent
 shortfile:
 	jmp	badcmd
@@ -251,11 +273,6 @@ hdcopy:	sub	needed,ax
 	xor	di,di
 	cld
 	rep	movsb
-	dec	hddots
-	jnz	hdnext
-	mov	hddots,128	; one dot per 16K, as for floppy extents
-	mov	al,'.'
-	call	putc
 	jmps	hdnext
 
 ; Open the 12-byte drive/name at SI in a clean FCB. ZF is set if found.
@@ -298,6 +315,10 @@ initdir:
 	cld
 
 maskloop:
+	and	1[di],ax
+	and	3[di],ax
+	and	5[di],ax
+	and	7[di],ax
 	and	9[di],ax
 	and	0bh[di],al
 	add	di,20h
@@ -552,6 +573,8 @@ putsloop:
 
 ; Start the program: segments to the data segment, far jump to entry.
 go:
+	mov	si,offset loadend
+	call	puts
 	test	bootdl,80h
 	jnz	godata
 	call	restoredpt
@@ -661,7 +684,6 @@ oldtable dw	0,0			; saved INT 1Eh far pointer
 disktable db	0,0,0,0,0,0,0,0,0,0,0		; private BIOS diskette parameters
 tries	db	0
 bootdl	db	0			; loader's DL: 0 floppy, 80h hard disk
-hddots	db	128			; records until the next progress dot
 fcb	db	0,'           ',0,0,0,0	; hard-disk BDOS file control block
 	db	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 	db	0,0,0,0
@@ -669,14 +691,16 @@ fcb	db	0,'           ',0,0,0,0	; hard-disk BDOS file control block
 msgread	db	0dh,0ah,0ah
 	db	'*** Error while reading System File ***',0dh,0ah
 	db	'Try another diskette.',0dh,0ah,0
+request	db	0		; one shot: 1 = CPM80.SYS, 2 = CPM86.SYS
 present	db	0
 name80	db	0,'CPM80   SYS',0
 namec86	db	0,'CCPM86  SYS',0
 name86	db	0,'CPM86   SYS',0
 menu	db	0dh,0ah,'1  CP/M-80',0dh,0ah,'2  CP/M-86 (default)',0dh,0ah,'Select 1 or 2: ',0
-msg80	db	0dh,0ah,'Loading CPM80.SYS',0dh,0ah,0
-msgc86	db	0dh,0ah,'Loading CCPM86.SYS',0dh,0ah,0
-msg86	db	0dh,0ah,'Loading CPM86.SYS',0dh,0ah,0
+loadend	db	'...',0
+msg80	db	0dh,0ah,'Loading CPM80.SYS',0
+msgc86	db	0dh,0ah,'Loading CCPM86.SYS',0
+msg86	db	0dh,0ah,'Loading CPM86.SYS',0
 missing	db	0dh,0ah,'Cannot find CP/M system files.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
 badimage db	0dh,0ah,'Invalid system image',0dh,0ah,0
 nomem	db	0dh,0ah,'Not enough memory to boot from hard disk',0dh,0ah,0
@@ -687,10 +711,39 @@ resident_end equ offset $
 ; A hard-disk loader stays in use, so the window must lie above it.
 	org	2500h
 menustart:
-	push	cs
+	jmps	enter
+	db	'CPMBOOT1GO86'	; GO80 checks the prefix, GO86 requires both
+enter:	push	cs
 	pop	ds
 	mov	bootdl,dl
-	int	12h
+	; Warm POST request at physical 9000h, outside the boot sector,
+	; selector and loader work areas. Consume even a mismatched request
+	; before probing disks. No request means the normal menu policy.
+	xor	ax,ax
+	mov	es,ax
+	cmp	es:word ptr .9000h,5043h	; CPM1
+	jne	normal
+	cmp	es:word ptr .9002h,314dh
+	jne	normal
+	mov	bx,es:word ptr .9004h	; BL = choice, BH = ROM drive
+	mov	cx,es:word ptr .9006h
+	mov	di,9000h
+	push	cx
+	mov	cx,4
+	cld
+	rep	stosw
+	pop	cx
+	not	cx
+	cmp	bx,cx
+	jne	normal
+	cmp	bh,dl
+	jne	normal
+	cmp	bl,1
+	jb	normal
+	cmp	bl,2
+	ja	normal
+	mov	request,bl
+normal:	int	12h
 	sub	ax,16
 	mov	cl,6
 	shl	ax,cl

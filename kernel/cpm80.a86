@@ -16,7 +16,8 @@
 ; the 8080 cold-boot jump there. Vector 82h points back to trap in this
 ; code segment. The 8080 BIOS uses CALLN 82h for native services; IRET
 ; returns to the 8080 caller. The resident kernel owns both IVT entries
-; until reset. BP represents the 8080 SP and must survive every trap.
+; until reset. GO86 uses RETEM to finish BRKEM before warm POST.
+; BP represents the 8080 SP and must survive every trap.
 ;
 ; The 8080 vector table and CP/M-visible disk structures are in v20bios.asm.
 ; Only the native BIOS uses ROM interrupts and physical sector addresses.
@@ -48,7 +49,7 @@ start:	int	12h
 	cmp	ax,80		; 64K execution bank above the resident image
 	jae	memory
 	mov	si,offset nomem
-	jmp	stop
+	jmps	stop
 memory:	push	ax
 	call	drivecount
 	mov	nfloppy,al
@@ -79,6 +80,7 @@ memory:	push	ax
 	call	vidinit
 	mov	ds,bank
 	db	0fh,0ffh,80h	; NEC BRKEM 80h
+	call	pcreset		; RETEM after GO86, otherwise halt
 halt:	sti
 	hlt
 	jmps	halt
@@ -125,15 +127,29 @@ trap:	sti
 	je	zprobe
 	cmp	al,3dh
 	je	zlaunch
-	call	service
-	jmp	done
+	cmp	al,3bh		; GO86 is available only through hardware CALLN
+	jne	shared
+	mov	ah,drv
+	call	pcwarm
+	jmps	done
+shared:	call	service
+done:	pop	di
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	pop	bp
+	pop	es
+	pop	ds
+	iret
+
 ; At 80 KiB the execution bank covers the optional interpreter. Its
 ; code and state fit below trkseg when there is at least 84 KiB.
 zprobe:	xor	al,al
 	cmp	bank,trkseg
 	jb	zabsent
 	inc	al
-zabsent: jmp	done
+zabsent: jmps	done
 zlaunch: cmp	bank,trkseg
 	jb	zexit
 	mov	es,bank
@@ -144,7 +160,7 @@ zlaunch: cmp	bank,trkseg
 	mov	si,offset zhalt
 	call	puts
 zexit:	mov	al,1
-	jmp	done
+	jmps	done
 ; Common CBIOS services for hardware CALLN and software Z80 execution.
 service: cmp	al,0
 	jne	warmcall
@@ -211,26 +227,13 @@ checkdisk:
 	cmp	al,40h
 	jae	formatcall
 	cmp	al,13
-	je	logical
+	je	diskio
 	cmp	al,14
-	je	logical
+	je	diskio
 	mov	al,1		; unknown calls must not perform disk I/O
 	ret
 formatcall:
-	call	floppy
-	ret
-logical:
-	call	diskio
-	ret
-done:	pop	di
-	pop	si
-	pop	dx
-	pop	cx
-	pop	bx
-	pop	bp
-	pop	es
-	pop	ds
-	iret
+	jmp	floppy
 
 ; Synchronous 128-byte transfers. Read-modify-write the physical sector
 ; so the other three records survive. No dirty sectors across warm boot.

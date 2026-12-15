@@ -37,9 +37,7 @@ initvideo:
 	call	VSETMODE1
 	jmps	bootsign
 
-; Keep the loader's actual filename and progress dots. The direct loader
-; leaves its cursor on the message. The selector ends its message with
-; CR/LF and can then print extent dots on the following line.
+; Continue at the loader's cursor, preserving the boot messages and menu.
 boottext:
 	mov	CRTMOD,al
 	mov	CRTCOL,ah
@@ -47,31 +45,6 @@ boottext:
 	mov	ah,5		; Both loaders use BIOS page zero.
 	int	10h
 	call	getshape
-	push	dx
-	mov	dl,0
-	call	SETCURSOR
-	mov	ah,8
-	int	10h
-	pop	dx
-	mov	cl,dh
-	cmp	al,'L'
-	je	trimboot
-	or	cl,cl
-	jz	trimboot
-	dec	cl
-trimboot:
-	or	cl,cl
-	jz	bootpos
-	sub	dh,cl
-	push	dx
-	mov	al,cl
-	mov	ah,6		; Discard firmware rows above the loader message.
-	mov	bh,7
-	xor	cx,cx
-	mov	dx,184fh
-	int	10h
-	pop	dx
-bootpos:
 	call	SETCURSOR
 	call	VBOSON
 bootsign:

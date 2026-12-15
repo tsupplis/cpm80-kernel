@@ -53,6 +53,37 @@ Work on a copy of the OS disk. The loader searches users 0–15, so keep a singl
 - `ccpm86.sys` takes precedence over `cpm86.sys`. A single kernel boots automatically. If neither is present, press any key to reboot.
 - On cold boot, the CCP runs `SUBMIT PROFILE.SUB` if the profile exists on the boot drive in the active user area. A pending `$$$.sub` takes priority. Warm boots skip the profile.
 
+### Warm restart between CP/M-80 and CP/M-86
+
+On a V20/V30, put these files in user 0 of the disk the BIOS boots.
+
+| Installed file | Source |
+| --- | --- |
+| CPM.SYS | `kernel/cpmboot.sys` (updated selector) |
+| CPM80.SYS | `kernel/cpm80.sys` (updated for GO86) |
+| CPM86.SYS | Your single-user PC CP/M-86 or CP/M-816 system |
+| GO80.CMD | `commands/go80/go80.cmd` |
+| GO86.COM | `commands/go86/go86.com` |
+
+Save and close files, stop resident programs and copy anything needed
+from M: before restarting. Make the boot drive current and leave the
+disk in place. Remove bootable floppies when switching on a hard disk.
+
+- Run `GO80` from single-user CP/M-86 or CP/M-816 to load CP/M-80.
+  If M: is configured, GO80 asks before discarding its contents.
+  Use `GO80 [Q` or `GO80 [Q]` to skip that confirmation only.
+  CCP/M-86 is unsupported. Normal CP/M-80 cold-start rules for
+  `$$$.SUB` and `PROFILE.SUB` apply.
+- Run `GO86` directly from the updated CP/M-80 prompt to load
+  `CPM86.SYS` even when `CCPM86.SYS` is present. The command refuses
+  to run under RUNZ80 or CP/M-816's 8080 emulation.
+
+Each command checks the selector and target system in user 0 on the
+current drive, then requests a BIOS warm restart. The selector skips the
+menu once. Neither command changes the BIOS boot order or active partition.
+If the BIOS clears the request or boots another drive, the selector
+follows its usual startup policy.
+
 ## Z80 programs
 
 ```text
@@ -101,6 +132,8 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 | `DUMP` | Hex dump |
 | `ED` | Line editor |
 | [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
+| `GO80` | Warm restart from single-user CP/M-86 into CP/M-80. `[Q]` skips the M: warning. |
+| `GO86` | Warm restart from CP/M-80 into single-user CP/M-86. |
 | `HELP80 [topic]` | Command help. Keep `help80.hlp` on the current drive. |
 | `HEXCOM NAME`, `LOAD NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | [`MORE filename`](commands/more/more.plm) | Page through text. Q or Ctrl-C quits. |

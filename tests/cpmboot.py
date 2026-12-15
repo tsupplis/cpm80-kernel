@@ -86,7 +86,7 @@ def guest(folder):
 
 def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
              hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None, timeout=20,
-             extra=None, after=None, boot_name='CPM.SYS'):
+             extra=None, after=None, boot_name='CPM.SYS', attributed=()):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
@@ -141,6 +141,18 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('psi', '-n', str(format_floppy), '-F', '165', '-o', 'target.psi')
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
+    if attributed:
+        image = folder / 'logical.img'
+        data = bytearray(image.read_bytes())
+        found = set()
+        for i in range(4096, 6144, 32):
+            name = bytes(data[i+1:i+12])
+            if data[i] == 0 and name in attributed:
+                found.add(name)
+                for j in range(i+1, i+9):
+                    data[j] |= 0x80
+        assert found == set(attributed)
+        image.write_bytes(data)
     run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
     cfg = (ROOT / 'media/cpm80.cfg').read_text()
     if boot_name == 'CCPM.SYS' or 'CCPM86.SYS' in names:
@@ -150,7 +162,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
     attach_roms(folder)
     if format_floppy:
         cfg += '\ndisk { drive=1 type="auto" file="target.psi" }\n'
-    if hd_stage:
+    if hd_geometry:
         cyl, heads, sectors = hd_geometry
         cfg = re.sub(r'floppy_disk_drives\s*=\s*\d+', 'floppy_disk_drives = 2', cfg)
         cfg += f'\ndisk {{ drive=128 type="image" file="hard.img" c={cyl} h={heads} s={sectors} }}\n'
@@ -178,9 +190,14 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             load = 'Loading CPM.SYS' if direct80 else 'Loading CPM80.SYS'
             loader_row = next((i for i, row in enumerate(rows) if row.startswith(load)), None)
             assert loader_row is not None, screen
+            if not direct80:
+                assert any(row.startswith('Loading CPM.SYS') for row in rows[:loader_row]), screen
+                assert rows[loader_row] == 'Loading CPM80.SYS...', screen
+                if key:
+                    assert 'Select 1 or 2:' in screen, screen
             banner = 'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
             signon = rows.index(banner)
-            assert signon > loader_row and rows[signon-1] == '', screen
+            assert signon == loader_row + 2 and rows[signon-1] == '', screen
             assert rows[signon+1:signon+4] == ['Copyright (C) 1976-1980, Digital Research', '', 'A>'], screen
             assert 'Hardware Supported' not in screen, screen
             frame = (folder / 'screen.bin').read_bytes()
@@ -408,7 +425,9 @@ def check_large(folder, original, cpm86, pip86):
         with guest(folder) as console:
             console.wait('Select 1 or 2', timeout=30)
             console.send('key ' + choice)
-            console.wait('C>', timeout=40, at_cursor=True)
+            screen = console.wait('C>', timeout=40, at_cursor=True)
+            if choice == '2':
+                assert 'Loading CPM86.SYS...' in [row.rstrip() for row in screen.splitlines()], screen
             console.command(f'pip {target.lower()}={source}')
             console.wait('C>', timeout=120, at_cursor=True)
         result = (folder / 'hard.img').read_bytes()

@@ -1,9 +1,14 @@
 ; Fixed native BIOS entries in the absolute CP/M-86 CMD code group.
 ; Jump slots are three bytes wide. DS=CS on entry; callers save guest
 ; registers. The 8080 code sees only its standard BIOS interface.
+warmorg equ	1b00h
 hdorg	equ	1c00h
 vidorg	equ	2dc0h
 edorg	equ	035e0h
+	org	warmorg
+pcwarm:
+	org	warmorg+3
+pcreset:
 	org	hdorg
 hdmount:
 	org	hdorg+3

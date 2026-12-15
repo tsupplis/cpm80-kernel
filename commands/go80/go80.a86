@@ -1,0 +1,381 @@
+; GO80.CMD -- ask CPMBOOT to choose CP/M-80 on the next BIOS warm boot.
+; Single-user PC CP/M-86 only. All disk access goes through BDOS, on
+; the current drive in user 0. No writes to the boot sector or directory.
+bdos	equ	0e0h
+target	equ	0051h
+sector	equ	80h		; transient's default DMA buffer
+entry	equ	2500h
+
+	cseg
+	org	100h
+start:	mov	ax,cs
+	mov	ss,ax
+	mov	sp,800h
+	mov	ds,ax
+	mov	cl,12
+	int	bdos
+	cmp	ax,22h
+	jne	nosystem
+	mov	ax,0f0fh
+	db	0d5h,10h	; AAD base 16 on Intel, base 10 on NEC
+	cmp	al,0ffh
+	je	nocpu
+	int	12h
+	cmp	ax,80
+	jb	nomem
+	; Refuse to overwrite the running command with the warm request.
+	mov	ax,cs
+	cmp	ax,900h
+	ja	memory
+	cmp	ax,880h
+	ja	nomem
+memory:	call	host
+	jc	nosystem
+	call	options
+	jc	usage
+	mov	cl,25
+	int	bdos
+	call	romdrive
+	jc	nodrive
+	mov	dl,0ffh
+	mov	cl,32
+	int	bdos
+	mov	olduser,al
+	xor	dx,dx
+	mov	cl,32
+	int	bdos
+	mov	dx,ds
+	mov	cl,51
+	int	bdos
+	mov	dx,sector
+	mov	cl,26
+	int	bdos
+	jmps	check80
+
+nosystem:
+	mov	dx,offset systemsg
+	jmp	error
+nocpu:	mov	dx,offset cpumsg
+	jmp	error
+nomem:	mov	dx,offset memmsg
+	jmp	error
+nodrive:
+	mov	dx,offset drivemsg
+	jmp	error
+usage:	mov	dx,offset helpmsg
+	jmp	error
+
+check80:
+	mov	di,offset kernel
+	call	open
+	mov	dx,offset filemsg
+	je	restore
+	call	readsys
+	jc	bad
+	mov	di,offset selector
+	call	open
+	je	oldboot
+	call	readsys
+	jc	oldboot
+	jmp	handoff
+
+bad:	mov	dx,offset badmsg
+	jmps	restore
+oldboot:
+	mov	dx,offset bootmsg
+restore:
+	push	dx
+	call	drain
+	mov	dl,olduser
+	mov	cl,32
+	int	bdos
+	pop	dx
+error:	mov	cl,9
+	int	bdos
+	xor	dx,dx
+	mov	cl,0
+	int	bdos
+
+; WBOOT clears DSK_DIRTY even on cancellation. On a validated physical
+; drive, force normal BIOS write-back before returning to the CCP.
+; Read sector zero on two different tracks starting at DPB.OFF so at
+; least one read misses the cache, even with a remapped hard disk zone.
+drain:	call	host
+	jc	drained
+	cmp	es:byte ptr .3a70h,0
+	je	drained
+	mov	cl,31		; current DPB in ES:BX
+	int	bdos
+	mov	si,es:13[bx]
+	mov	arg,0
+	mov	biosfn,11	; SETSEC
+	call	direct
+	call	miss
+	je	drained
+	inc	si
+	call	miss
+	je	drained
+	mov	dx,offset retrymsg
+	mov	cl,9
+	int	bdos
+	xor	ah,ah
+	int	16h
+	jmps	drain
+drained:
+	ret
+
+miss:	mov	arg,si
+	mov	biosfn,10	; SETTRK
+	call	direct
+	mov	biosfn,13	; BIOS READ into our DMA
+	call	direct
+	cmp	es:byte ptr .3a70h,0
+	ret
+direct:	mov	dx,offset biosfn
+	mov	cl,50
+	int	bdos
+	ret
+
+; Parse the counted tail before disk reads reuse 0080h as DMA.
+; Accept just [Q or [Q] with optional surrounding whitespace.
+options:
+	cld
+	mov	si,sector
+	lodsb
+	mov	cl,al
+	xor	ch,ch
+skipws:	jcxz	optok
+	lodsb
+	dec	cx
+	cmp	al,' '
+	je	skipws
+	cmp	al,9
+	je	skipws
+	cmp	quiet,0
+	jne	badopt
+	cmp	al,'['
+	jne	badopt
+	jcxz	badopt
+	lodsb
+	dec	cx
+	and	al,0dfh
+	cmp	al,'Q'
+	jne	badopt
+	inc	quiet
+	jcxz	optok
+	cmp	byte ptr [si],']'
+	jne	skipws
+	inc	si
+	dec	cx
+	jmps	skipws
+optok:	clc
+	ret
+badopt:	stc
+	ret
+
+; DI is the read-only FCB. Both system files have a single absolute
+; CODE group. Read through EOF, checking the CBIOS and native entry for
+; CPM80.SYS, or the selector version for CPM.SYS. BDOS preserves SI/DI.
+open:	mov	dx,di
+	mov	cl,15
+	int	bdos
+	cmp	al,0ffh
+	ret
+readrec:
+	mov	dx,di
+	mov	cl,20
+	int	bdos
+	or	al,al
+	ret
+
+readsys:
+	call	readrec
+	jnz	invalid
+	cmp	byte ptr .80h,1
+	jne	invalid
+	cmp	word ptr .83h,target
+	jne	invalid
+	cmp	byte ptr .89h,0
+	jne	invalid
+	mov	ax,word ptr .81h
+	cmp	ax,entry/16
+	jbe	invalid
+	cmp	ax,500h
+	jbe	readall
+invalid:
+	stc
+	ret
+readall:
+	mov	paras,ax
+	xor	si,si
+next:	call	readrec
+	jnz	invalid
+	cmp	di,offset selector
+	je	tag
+	cmp	si,1700h
+	jne	native
+	cmp	word ptr .0b3h,4644h	; DF32 at CODE:1733h
+	jne	invalid
+	cmp	word ptr .0b5h,3233h
+	jne	invalid
+native:	cmp	si,entry
+	jne	more
+	cmp	word ptr .80h,882eh	; mov cs:bootdisk,dl
+	jne	invalid
+	cmp	byte ptr .82h,16h
+	jne	invalid
+	jmps	more
+tag:	cmp	si,entry
+	jne	more
+	cmp	word ptr .82h,5043h	; CPMBOOT1 at CODE:2502h
+	jne	invalid
+	cmp	word ptr .84h,424dh
+	jne	invalid
+	cmp	word ptr .86h,4f4fh
+	jne	invalid
+	cmp	word ptr .88h,3154h
+	jne	invalid
+more:	add	si,128
+	sub	paras,8
+	ja	next
+	call	readrec
+	cmp	al,1
+	jne	invalid
+	clc
+	ret
+
+handoff:
+	cmp	quiet,0
+	jne	ready
+	mov	ax,target
+	mov	es,ax
+	cmp	es:word ptr .3a74h,0	; MDSKSIZ, KiB
+	je	ready
+	mov	dx,offset rammsg
+	mov	cl,9
+	int	bdos
+	mov	cl,1
+	int	bdos
+	and	al,0dfh
+	cmp	al,'Y'
+	je	ready
+	mov	dx,offset cancel
+	jmp	restore
+ready:	mov	dx,offset loadmsg
+	mov	cl,9
+	int	bdos
+	; Reading both files displaced the old 4K cache through CHK_CACHE.
+	; BDOS 13 discards floppy writes and BDOS 48 is a no-op here.
+	cli
+	call	host
+	jc	refuse
+	cmp	es:byte ptr .3a70h,0	; DSK_DIRTY
+	jne	refuse
+
+	; No more OS calls. Publish the signature last, then request warm
+	; POST. BIOS boot order still determines which drive gets control.
+	xor	ax,ax
+	mov	es,ax
+	mov	ah,romdisk
+	mov	al,1
+	mov	es:word ptr .9004h,ax
+	not	ax
+	mov	es:word ptr .9006h,ax
+	mov	es:word ptr .9002h,314dh
+	mov	es:word ptr .9000h,5043h
+	mov	es:word ptr .472h,1234h
+	db	0eah
+	dw	0,0ffffh
+refuse:	sti
+	mov	dx,offset busymsg
+	jmp	restore
+
+; Require the PC BIOS layout shared by standard and EXP, with no
+; retained process or redirected BIOS gateway (e.g. PRINT).
+host:	xor	ax,ax
+	mov	es,ax
+	cmp	es:word ptr .380h,0b06h
+	jne	unsafe
+	cmp	es:word ptr .382h,target
+	jne	unsafe
+	mov	ax,target
+	mov	es,ax
+	cmp	es:word ptr .4c86h,4446h	; FDN1
+	jne	unsafe
+	cmp	es:word ptr .4c88h,314eh
+	jne	unsafe
+	cmp	es:word ptr .2580h,3a70h	; WBOOT cache flag
+	jne	unsafe
+	cmp	es:word ptr .2200h,1613h	; JPBIOS
+	jne	unsafe
+	cmp	es:word ptr .2202h,target
+	jne	unsafe
+	cmp	es:byte ptr .2393h,1	; CNUMCB, GO80 only
+	jne	unsafe
+	clc
+	ret
+unsafe:	stc
+	ret
+
+; The floppy loader boots ROM unit zero. CP/M-86 skips unpartitioned
+; hard disks, whereas CP/M-80 assigns a letter to each physical unit.
+romdrive:
+	xor	bx,bx
+	mov	bl,al
+	cmp	bl,4
+	jae	unsafe
+	mov	ax,target
+	mov	es,ax
+	cmp	bl,es:byte ptr .3a6ch	; FDDMAX includes mounted hard disks
+	jae	unsafe
+	mov	al,es:3ab2h[bx]		; DRVTYPE
+	mov	romdisk,al
+	or	al,al
+	jz	mapped
+	cmp	al,80h
+	jb	unsafe
+	cmp	al,81h
+	ja	unsafe
+	push	bx
+	int	11h
+	pop	bx
+	test	al,1
+	jz	nofloppy
+	mov	cl,6
+	shr	al,cl
+	inc	al
+	jmps	mapdisk
+nofloppy:
+	xor	al,al
+mapdisk:
+	sub	bl,al
+	or	bl,80h
+mapped:	cmp	bl,romdisk
+	jne	unsafe
+	clc
+	ret
+
+biosfn	db	0
+arg	dw	0,0
+retrymsg db	13,10,'Write pending. Press a key to retry.$'
+paras	dw	0
+romdisk	db	0
+olduser	db	0
+quiet	db	0
+helpmsg	db	'Usage: GO80 or GO80 [Q]$'
+loadmsg	db	13,10,'Warm boot to CP/M-80...$'
+rammsg	db	'Restart discards M: RAM disk. Continue (Y/N)? $'
+cancel	db	13,10,'Cancelled.$'
+drivemsg db	'GO80 requires a bootable physical drive.$'
+busymsg	db	13,10,'Pending writes or resident program. Restart cancelled.$'
+systemsg db	'GO80 requires a compatible CP/M-86 BIOS without resident programs.$'
+cpumsg	db	'GO80 requires an NEC V20/V30.$'
+memmsg	db	'Insufficient memory for GO80.$'
+filemsg	db	'CPM80.SYS not found on current drive in user 0.$'
+badmsg	db	'Invalid or incomplete CPM80.SYS.$'
+bootmsg	db	'Install the warm-boot selector as CPM.SYS in user 0.$'
+kernel	db	0,'CPM80   SYS'
+	db	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+selector db	0,'CPM     SYS'
+	db	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	end
