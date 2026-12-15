@@ -1,21 +1,15 @@
 # CP/M-80 2.2 for IBM PCs and compatibles with a NEC V20/V30
 
-CP/M-80 runs standalone or as an add-on to CP/M-86. The floppies boot CP/M-80 by default.
-The optional 8086 boot selector lets you add CP/M-80 to an existing [CP/M-816](https://github.com/tsupplis/cpm86-kernel) floppy or hard disk.
+- CP/M-80 boots standalone by default. The optional 8086 selector adds dual boot to an existing [CP/M-816](https://github.com/tsupplis/cpm86-kernel) floppy or hard disk.
+- Both systems run CP/M 2.2 applications. Booting CP/M-80 separately also allows integration and regression testing.
+- The V20/V30 runs 8080 code directly with 80 KiB of RAM. The resident Z80 interpreter requires 84 KiB.
+- Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
+- For Turbo Pascal, type `RUNZ80 TURBO`. The launcher is `RUNZ80.COM` on CP/M-80 and `RUNZ80.CMD` on CP/M-816. Use `.ZPM` to distinguish Z80 programs from 8080 programs with the same name.
+- The CCP supports command-line editing, recall and command lookup in user 0. EDIX provides full-screen text editing.
+- CP/M-80 can read and write CP/M-86 disks and format floppies. Hard disk maintenance still requires CP/M-86. A CP/M-80 utility is planned.
+- Releases include ready-to-boot images in `disks.zip` and fixes from a detailed code review.
 
-Both systems run 8080 applications. A separate CP/M-80 boot also supports integration and regression testing.
-The CCP offers command-line editing, recall and command lookup in user 0. EDIX provides full-screen editing.
-
-The V20/V30 runs 8080 code directly. For Z80 software, try `RUNZ80 TURBO` (`RUNZ80.COM` on CP/M-80, `RUNZ80.CMD` on CP/M-816).
-Use `.ZPM` to distinguish Z80 programs from `.COM` files of the same name.
-
-CP/M-80 needs 80 KiB of RAM, or 84 KiB with the resident Z80 interpreter.
-Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
-
-CP/M-80 reads and writes CP/M-86 disks and formats floppies. Use CP/M-86 to manage hard disks until the planned CP/M-80 utility is available.
-
-Releases include bootable images in `disks.zip` and fixes from a detailed code review.
-[Build from source and run regression checks](BUILD.md) · [CP/M 2.2 patch notes](patches.md)
+[Build from source and run regression tests](BUILD.md) · [CP/M 2.2 patch notes](patches.md)
 
 <p align="center">
 <img src="./images/cpm80.png" alt="CP/M-80 2.2 running on the NEC V20" width="48%">
@@ -41,15 +35,13 @@ Releases include bootable images in `disks.zip` and fixes from a detailed code r
 | 720 KiB | `cpm80-720.img` | `cpm80-720-dev.img` |
 | 1440 KiB | `cpm80-1440.img` | `cpm80-1440-dev.img` |
 
-For PCE, put the IBM PC/XT and VGA ROMs in `media/rom/` or point `PCE_ROM_DIR` to them.
-Run `./media/cpm80 320` from the repository root (also `720` or `1440`). The configuration is in `media/cpm80.cfg`.
-
-At the prompt, try `VER80`, `HELP80` or `HELP80 USER`.
+- Put the PCE IBM PC/XT and VGA ROMs in `media/rom/` or set `PCE_ROM_DIR`.
+- Run `./media/cpm80 320` from the repository root. Use `720` or `1440` for the other images. The launcher reads `media/cpm80.cfg`.
+- At the prompt, try `VER80`, `HELP80` or `HELP80 USER`.
 
 ## Boot
 
-The OS disk boots CP/M-80 by default. To change it, work on a copy.
-The loader searches users 0–15. Keep a single `cpm.sys` in user 0.
+Work on a copy of the OS disk. The loader searches users 0–15, so keep a single `cpm.sys` in user 0.
 
 | Boot mode | Copy as `cpm.sys` | Additional files in user 0 |
 | --- | --- | --- |
@@ -57,12 +49,9 @@ The loader searches users 0–15. Keep a single `cpm.sys` in user 0.
 | CP/M-86 | Your CP/M-86 `cpm.sys` | — |
 | Dual boot | `cpmboot.sys` | `cpm80.sys` and your CP/M-86 kernel as `cpm86.sys` or CCP/M-86 kernel as `ccpm86.sys` |
 
-The selector offers **1** for CP/M-80 and **2** for CP/M-86 (default after three seconds).
-`ccpm86.sys` takes precedence over `cpm86.sys`. A single kernel boots automatically.
-If both are missing, press any key to reboot.
-
-On cold boot the CCP runs `SUBMIT PROFILE.SUB` from the boot drive and user area if present.
-A pending `$$$.sub` takes priority. Warm boots skip the profile.
+- Press `1` for CP/M-80 or `2` for CP/M-86. CP/M-86 starts after three seconds by default.
+- `ccpm86.sys` takes precedence over `cpm86.sys`. A single kernel boots automatically. If neither is present, press any key to reboot.
+- On cold boot, the CCP runs `SUBMIT PROFILE.SUB` if the profile exists on the boot drive in the active user area. A pending `$$$.sub` takes priority. Warm boots skip the profile.
 
 ## Z80 programs
 
@@ -70,14 +59,11 @@ A pending `$$$.sub` takes priority. Warm boots skip the profile.
 RUNZ80 [d:]program[.ZPM|.COM] [arguments]
 ```
 
-`RUNZ80 TURBO` tries `TURBO.ZPM` first, then `TURBO.COM`.
-`RUNZ80 B:TURBO.COM` selects that file explicitly.
-Compare `VER80` and `RUNZ80 VER80` to check the CPU mode.
-
-RUNZ80 loads 1–448 records (56 KiB maximum, 0100h–E0FFh). Empty or oversized files give `RUNZ80: bad load.`
-Programs can reuse the CCP space and share the 8080 BDOS and BIOS.
-Port reads return FFh, writes are ignored and interrupts are not emulated.
-Warm boot restores the CCP in 8080 mode.
+- `RUNZ80 TURBO` tries `TURBO.ZPM` then `TURBO.COM`. `RUNZ80 B:TURBO.COM` selects that file explicitly.
+- Compare `VER80` and `RUNZ80 VER80` to check the CPU mode.
+- RUNZ80 loads 1–448 records (56 KiB maximum, 0100h–E0FFh). Empty or oversized files give `RUNZ80: bad load.`
+- Programs share the 8080 BDOS and BIOS and can reuse the CCP space. Warm boot restores the CCP in 8080 mode.
+- Port reads return FFh. Writes are ignored and interrupts are not emulated.
 
 ## Command-line editing
 
@@ -97,11 +83,9 @@ The CCP and programs using BDOS function 10 share the CP/M-86 EXP editing keys.
 | Toggle printer echo | Ctrl-P |
 | Cancel command and warm boot | Ctrl-C at the CCP prompt |
 
-The CCP accepts 127 characters. Editing and Return still work at the limit.
-Recall respects the application's buffer size. Ctrl-U and empty lines preserve the previous entry.
-
-Raw input retains VT52 and function-key mappings. With wrapping off or an escape sequence pending,
-BDOS uses the original CP/M 2.2 line editor.
+- The CCP accepts 127 characters. Editing and Return still work at the limit.
+- Recall respects the application's buffer size. Ctrl-U and empty lines preserve the previous entry.
+- Raw input retains VT52 and function-key mappings. With wrapping off or an escape sequence pending, BDOS uses the original CP/M 2.2 line editor.
 
 ## Tools
 
@@ -127,17 +111,10 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 | `VER80` | BDOS version, CPU mode, BDOS and BIOS addresses, TPA size |
 | `XSUB` | Supply input to programs from a batch file |
 
-**EDIX** wraps at column 80. Up/Down move by screen row, Home/End by file line.
-Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
-
-**SUBMIT** keeps its queue on the original drive and user across warm boots.
-`USER` changes the user for subsequent commands.
-
-**Development disk (B)** includes ASM80, MAC80, RMAC80, LINK80, LIB80, SID80 (SID 1.4),
-HEXCOM 3.0, BASIC tools and libraries, ED, PIP, SUBMIT and a spare `cpmboot.sys`.
-
-Command sources are in `commands/`. The original binaries in `base/` are for build checks.
-MOVCPM and SYSGEN are build references only.
+- EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
+- SUBMIT keeps its queue on the original drive and user across warm boots. `USER` changes the user for subsequent commands.
+- Disk B includes ASM80, MAC80, RMAC80, LINK80, LIB80, SID80 (SID 1.4), HEXCOM 3.0, BASIC tools and libraries, ED, PIP, SUBMIT and a spare `cpmboot.sys`.
+- Command sources are in `commands/`. The original binaries in `base/` are for build checks. MOVCPM and SYSGEN are build references only.
 
 ## Disk support
 
@@ -153,13 +130,10 @@ MOVCPM and SYSGEN are build references only.
 
 ## IBM PC and V20 adaptation
 
-The PC loader starts `kernel/cpm80.a86` in x86 mode at offset 2500h.
-It switches the V20/V30 to 8080 mode. The 8080 BIOS (`kernel/v20bios.asm`)
-calls native PC disk and console services. The Z80 interpreter runs outside the 64 KiB 8080 address space.
-
-The VT52 console reserves 24 lines for applications. Line 25 shows the active user (`CP/M-80 V2.2 U0` at startup).
-
-PC sources adapted from `cpm86-kernel` revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
+- The PC loader starts `kernel/cpm80.a86` in x86 mode at offset 2500h. It switches the V20/V30 to 8080 mode.
+- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk and console services. The Z80 interpreter runs outside the 64 KiB 8080 address space.
+- The VT52 console reserves 24 lines for applications. Line 25 shows the active user (`CP/M-80 V2.2 U0` at startup).
+- PC sources adapted from `cpm86-kernel` revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
 
 ## Companion projects
 
