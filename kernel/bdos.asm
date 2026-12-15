@@ -26,7 +26,7 @@ test	equ	off
 	else
 	org	$+0800h
 	endif
-pcport equ $ gt 0800h ; relocated standalone PC build
+; The build selects PCPORT independently of the load address.
 ;	bios value defined at end of module
 ;
 ssize	equ	24		;24 level stack
@@ -87,20 +87,34 @@ roferr:	dw	rofsub	;ro file error subroutine
 ;
 ;
 bdose:	;arrive here from user programs
+	if pcport
+	; Save the original function with the low argument byte. Every call
+	; refreshes it, including the first one after an interrupted read.
+	xchg! shld info! mov h,c! shld linfo
+	lxi h,0! shld aret! shld resel ; clear both resel and fcbdsk
+	else
 	xchg! shld info! xchg ;info=DE, DE=info
 	mov a,e! sta linfo ;linfo = low(info) - don't equ
 	lxi h,0! shld aret ;return value defaults to 0000
+	endif
 	;save user's stack pointer, set to local stack
 	dad sp! shld entsp ;entsp = stackptr
 	lxi sp,lstack ;local stack setup
+	if not pcport
 	xra a! sta fcbdsk! sta resel ;fcbdsk,resel=false
+	endif
 	lxi h,goback ;return here after all functions
 	push h ;jmp goback equivalent to ret
 	mov a,c! cpi nfuncs! rnc ;skip if invalid #
+	if not pcport
 	mov c,e ;possible output character to C
+	endif
 	lxi h,functab! mov e,a! mvi d,0 ;DE=func, HL=.ciotab
 	dad d! dad d! mov e,m! inx h! mov d,m ;DE=functab(func)
 		lhld info	;info in DE for later xchg	
+	if pcport
+	mov c,l ; low byte of restored argument
+	endif
 	xchg! pchl ;dispatched
 ;
 ;	dispatch table for functions
@@ -212,12 +226,20 @@ conout:
 		;write the character, then compute the column
 		;write console character from C
 		push b! call conbrk ;check for screen stop function
+		if pcport
+		; PC CONOUT and LIST preserve BC. Both target the display, so
+		; copying the fallback reader's echo would advance it twice.
+		pop b! call conoutf
+		lda listcp! ora a! jz compout
+		lda function! cpi 10! cnz listf
+		else
 		pop b! push b ;recall/save character
 		call conoutf ;externally, to console
 		pop b! push b ;recall/save character
 		;may be copying to the list device
 		lda listcp! ora a! cnz listf ;to printer, if so
 		pop b ;recall the character
+		endif
 	compout:
 		mov a,c ;recall the character
 		;and compute column position
@@ -297,6 +319,14 @@ print:
 		call tabout ;another character printed
 		pop b! jmp print
 ;
+	if pcport
+func10:
+	; The editor returns 0 for completion, 1 for abort, 2 for local input.
+	; Keep DE pointing at the caller's buffer and lend the console state in HL.
+	lda cmdmode! mov c,a! lxi h,column
+	mvi a,pcline! call pcgate
+	ora a! rz! dcr a! jz reboot
+	endif
 read:	;read to info address (max length, current length, buffer)
 	lda column! sta strtcol ;save start for ctl-x, ctl-h
 	lhld info
@@ -412,6 +442,10 @@ read:	;read to info address (max length, current length, buffer)
 			cpi ctlc ;set flags for reboot test
 			mov a,b ;move length to A
 			jnz notc ;skip if not a control c
+			if pcport
+			lda cmdmode! ora a! jnz reboot ; CCP cancels anywhere in the line
+			mov a,b
+			endif
 			cpi 1 ;control C, must be length 1
 			jz reboot ;reboot if blen = 1
 			;length not one, so skip reboot
@@ -445,13 +479,20 @@ func3:
 ;
 func6:
 	;direct console i/o - read if 0ffh
+	if pcport
+	mov a,c! cpi 0feh! jc conoutf
+	call constf! ora a! rz ; no key, default result is zero
+	; PC CONST preserves C. FEh reports status without taking the character.
+	inr c! jnz sta$ret
+	else
 	mov a,c! inr a! jz dirinp ;0ffh => 00h, means input mode
 		inr a! jz constf	;0feH in C for status
 		;direct output function
-		jmp conoutf			;
+		jmp conoutf
 	dirinp:
 		call constf ;status check
 		ora a! jz retmon ;skip, return 00 if not ready
+	endif
 		;character is ready, get it
 		call coninf ;to A
 		jmp sta$ret
@@ -473,7 +514,9 @@ func9:
 	mov c,l! mov b,h ;BC=string address
 	jmp print ;out to console	
 ;
+	if not pcport
 func10:	equ	read
+	endif
 	;read a buffered console line
 ;
 func11:
@@ -496,6 +539,7 @@ setlret1:
 ;
 compcol:db	0	;true if computing column position
 strtcol:db	0	;starting column position after read
+; PCLINE receives these three consecutive bytes by reference.
 column:	db	0	;column position
 listcp:	db	0	;listing toggle
 kbchar:	db	0	;initial key char = 00
@@ -907,7 +951,9 @@ set$cdisk:
 ;
 nowrite:
 	;return true if dir checksum difference occurred
-	lhld rodsk! lda curdsk! mov c,a! call hlrotr
+	lhld rodsk
+drivebit:
+	lda curdsk! mov c,a! call hlrotr
 	mov a,l! ani 1b! ret ;non zero if nowrite
 ;
 set$ro:
@@ -1919,9 +1965,20 @@ setrandom:
 	mov m,c! inx h! mov m,b! inx h! mov m,a ;to ranrec
 	ret
 ;
+	if pcport
+curselect:
+	lda linfo! lxi h,curdsk! cmp m! mov m,a! jnz select
+current:
+	; Function 37 can log out the selected drive without changing its number.
+	lhld dlog! call drivebit! rnz
+	endif
 select:
 	;select disk info for subsequent input or output ops
+	if pcport
+	lhld dlog! call drivebit
+	else
 	lhld dlog! lda curdsk! mov c,a! call hlrotr
+	endif
 	push h! xchg ;save it for test below, send to seldsk
 	call selectdisk! pop h ;recall dlog vector
 	cz sel$error ;returns true if select ok
@@ -1933,10 +1990,12 @@ select:
 	jmp initialize
 	;ret
 ;
+	if not pcport
 curselect:
 	lda linfo! lxi h,curdsk! cmp m! rz ;skip if linfo=curdsk
 	mov m,a ;curdsk=info
 	jmp select
+	endif
 	;ret
 ;
 reselect:
@@ -1953,6 +2012,9 @@ reselect:
 		ani 1110$0000b! mov m,a ;preserve hi bits
 		call curselect
 	noselect:
+		if pcport
+		call current ; a default-drive FCB does not call curselect
+		endif
 		;set user code
 		lda usrcode ;0...31
 		lhld info! ora m! mov m,a
@@ -2005,10 +2067,17 @@ func16:
 ;
 func17:
 	;search for first occurrence of a file
+	if pcport
+	xchg! mov a,m! cpi '?'! jnz named
+	call current ; a wildcard directory scan bypasses reselect
+	mvi c,0! jmp qselect
+named:
+	else
 	mvi c,0 ;length assuming '?' true
 	xchg		;was lhld info		
 	mov a,m! cpi '?' ;no reselect if ?
 	jz qselect ;skip reselect if so
+	endif
 		;normal search
 		call getexta! mov a,m! cpi '?'	;	
 		cnz clrmodnum ;module number zeroed
@@ -2093,6 +2162,10 @@ func29:
 func30:
 	;set file indicators
 	call reselect
+	if pcport
+	; Check the FCB drive. A writable disk permits clearing a file's R/O bit.
+	call check$write
+	endif
 	call indicators
 	jmp copy$dirloc ;lret=dirloc
 	;ret ;jmp goback
@@ -2111,7 +2184,11 @@ func32:
 ;		ret ;jmp goback
 	setusrcode:
 		ani 1fh! sta usrcode
-		ret ;jmp goback
+		if pcport
+		mov c,a! mvi a,pcuser! jmp pcgate
+		else
+		ret
+		endif
 ;
 func33:
 	;random disk read operation
@@ -2136,10 +2213,18 @@ func36:	equ	setrandom			;
 	;ret ;jmp goback
 func37:
 ;
+	if pcport
+	; DE already holds the reset mask. Keep the remaining login bits in DE.
+	lhld dlog
+	mov a,e! cma! ana l! mov e,a
+	mov a,d! cma! ana h! mov d,a
+	else
 	lhld	info
 	mov	a,l! cma! mov e,a! mov a,h! cma
 	lhld dlog! ana h! mov d,a! mov a,l! ana e
-	mov e,a! lhld rodsk! xchg! shld dlog
+	mov e,a
+	endif
+	lhld rodsk! xchg! shld dlog
 	mov a,l! ana e! mov l,a
 	mov a,h! ana d! mov h,a
 	shld rodsk! ret
@@ -2213,14 +2298,22 @@ rmf:	ds	byte	;read mode flag for open$reel
 dirloc:	ds	byte	;directory flag in rename, etc.
 seqio:	ds	byte	;1 if sequential i/o
 linfo:	ds	byte	;low(info)
+	if pcport
+function:ds	byte	; entry function, paired with linfo
+	endif
 dminx:	ds	byte	;local for diskwrite
 searchl:ds	byte	;search length
 searcha:ds	word	;search address
 tinfo:	ds	word	;temp for info in "make"
 single:	ds	byte	;set true if single byte allocation map
 resel:	ds	byte	;reselection flag
+	if pcport
+fcbdsk:	ds	byte	; cleared together with resel at entry
+olddsk:	ds	byte	;disk on entry to bdos
+	else
 olddsk:	ds	byte	;disk on entry to bdos
 fcbdsk:	ds	byte	;disk named in fcb
+	endif
 rcount:	ds	byte	;record count in current fcb
 extval:	ds	byte	;extent number and extmsk
 vrecord:ds	word	;current virtual record
@@ -2237,7 +2330,11 @@ drec:	ds	word	;directory record 0,1,...,dirmax/4
 ;
 bios	equ	($ and 0ff00h)+100h	;next module
 	if pcport
-	ds coldflg-$ ; fail assembly if BDOS state overlaps the resident bytes
-	db 1,0 ; coldflg is set in the image copied at cold start; qdrive
+	; MAC wraps a negative DS backwards. Let overflow extend the image
+	; so the BDOS slot size check rejects it instead of aliasing CCP state.
+	if $ lt quser
+	ds quser-$
+	endif
+	db 0,0,1,0 ; quser, cmdmode, coldflg, qdrive
 	endif
 	end

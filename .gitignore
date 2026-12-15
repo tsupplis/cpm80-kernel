@@ -23,9 +23,10 @@
 .DS_Store
 /kernel/cpmboot.sys
 /kernel/cpm80.sys
+/kernel/ccpref.asm
+/kernel/bdosref.asm
 /kernel/ccp80.asm
 /kernel/bdos80.asm
-/kernel/bdosusr.lib
 /kernel/ccp80.com
 /kernel/bdos80.com
 /kernel/v20bios.com
@@ -34,4 +35,3 @@
 /disks.zip
 /disks.tmp.zip
 __pycache__/
-/kernel/z80bios.lib

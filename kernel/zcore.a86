@@ -13,7 +13,6 @@
         cseg
         include map80.lib
         include pcio.lib
-        include z80bios.lib
         org zorg
 zstart: jmp beginz
 zpc     dw      0
@@ -99,7 +98,7 @@ run:
 boundary:
         cmp si,biobase
         jb fetch
-        cmp si,bionative
+        cmp si,pcstub
         je service
         cmp si,biobase+3
         jne fetch

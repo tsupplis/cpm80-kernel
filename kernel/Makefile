@@ -14,15 +14,22 @@ all: cpm80.sys ccp.bin bdos.bin boot.bin loader.bin
 	$(MAC) $*
 	test -s $@
 
-# MAC supports MACLIB for definitions. Prefix the maintained source with
-# its load origin when assembling the standalone system.
-# bdos.asm adds 0800h to its origin, so it starts 0800h below dosbase.
-ccp80.asm: ccp.asm Makefile
-bdos80.asm: bdos.asm Makefile
+# MAC has no conditional symbol definitions. Supply the build choice
+# explicitly for the historical and PC assemblies, independent of ORG.
+ccpref.asm ccp80.asm: ccp.asm Makefile
+bdosref.asm bdos80.asm: bdos.asm Makefile
+ccpref.asm bdosref.asm:
+	(printf 'pcport equ 0\r\n' && cat $<) > $@
+ccp.hex: ccpref.hex
+bdos.hex: bdosref.hex
+ccp.hex bdos.hex:
+	cp $< $@
+
+# bdos.asm adds 0800h to its origin.
 ccp80.asm:
-	(printf '\tmaclib map80\r\n\torg ccpbase\r\n' && cat $<) > $@
+	(printf 'pcport equ 1\r\n\tmaclib map80\r\n\torg ccpbase\r\n' && cat $<) > $@
 bdos80.asm:
-	(printf '\tmaclib map80\r\n\torg dosbase-0800h\r\n' && cat $<) > $@
+	(printf 'pcport equ 1\r\n\tmaclib map80\r\n\torg dosbase-0800h\r\n' && cat $<) > $@
 
 ccp80.hex: ccp.asm map80.lib
 bdos80.hex: bdos.asm map80.lib
@@ -32,8 +39,13 @@ v20bios.hex cpm80.h86: map80.lib
 # system occupies the start of the group, after its 128-byte file header.
 core80.bin: ccp80.bin bdos80.bin v20bios.com v20bios.sym
 	test -s v20bios.com
-	# The HD allocation vectors are the last BIOS storage and must end at FFFFh.
-	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="HDALV") a=$$(i-1)} END {exit !(a!="" && a<="FC00")}' v20bios.sym
+	# Check the public gates and the last two 512-byte allocation vectors.
+	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) { \
+	    if($$i=="HDALV") a=$$(i-1); \
+	    if($$i=="GATEOFF") g=$$(i-1); \
+	    if($$i=="STUBOFF") s=$$(i-1) \
+	}} END {if(a=="" || a>"FC00" || g!="0000" || s!="0000") \
+	    {print "CBIOS layout exceeds memory or disagrees with map80.lib"; exit 1}}' v20bios.sym
 	cat $(filter-out %.sym,$^) > $@
 
 # Join the separately assembled absolute native modules for GENCMD.
@@ -42,22 +54,10 @@ cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 zcore.h86 ../tools/bu
 	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
 
 cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86: pcio.lib
-pcvideo.h86 lineedit.h86 v20bios.hex: bdosusr.lib
-# Export the live user byte from the assembled V20 BDOS. MAC emits its
-# symbol map alongside the HEX file. Recover it if removed independently.
-bdos80.sym: bdos80.hex
-ccp80.sym: ccp80.hex
-bdos80.sym ccp80.sym:
-	@test -s $@ || $(MAC) $(basename $@)
-bdosusr.lib: bdos80.sym ccp80.sym ../tools/build_bdos_bindings.awk
-	awk -f ../tools/build_bdos_bindings.awk bdos80.sym ccp80.sym > $@
 
-zcore.h86: z80bios.lib pcio.lib map80.lib
+zcore.h86: pcio.lib map80.lib
 v20bios.sym: v20bios.hex
 	@test -s $@ || $(MAC) v20bios
-z80bios.lib: v20bios.sym
-	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="NATIVE") {print "bionative equ 0"$$(i-1)"h"; found++}} END {if(found!=1)exit 1}' $< > $@.tmp
-	mv $@.tmp $@
 
 cpm80.h86: pcdisks.lib
 
@@ -110,7 +110,7 @@ check: all bdosorg.bin
 	shasum -a 256 -c boot.sha
 
 clean:
-	$(RM) bdosusr.lib z80bios.lib
+	$(RM) ccpref.asm bdosref.asm
 	$(RM) ccp80.asm bdos80.asm ccp80.com bdos80.com v20bios.com
 	$(RM) cpm80.sys cpmboot.sys cpm80k.cmd cpmboot.cmd *.bin
 	$(RM) ccpimg.com bdos.com bdosorg.com *.hex *.prn *.sym *.h86 *.lst *.ref movcpm1.com

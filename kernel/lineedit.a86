@@ -1,27 +1,18 @@
 ; PC/V20 buffered console editor, adapted from the CP/M-86 EXP line editor.
-; Entry through CALLN: DS=CS, ES:DX points to the caller's max/count/data
-; buffer. Return AL=0 accepted, 1 warm boot, 2 legacy application read,
-; 3 legacy CCP read (the CBIOS cancels it on Ctrl-C).
-; One console owns the native stack frame and the 127-byte recall slot.
-; BDOS retains ownership of pending input, list echo and its logical column.
+; ES:DX points to the caller's line. ES:BX points to three console bytes
+; borrowed for this call only (column, list echo, pending key). CL is 1
+; for a CCP prompt and 0 for application input. Return AL=0 accepted,
+; 1 abort, 2 use the BDOS reader without changing either buffer.
 	cseg
 	include	pcio.lib
-	include	bdosusr.lib
 	org	edorg
-	call	editmode		; CF if redraw unavailable, AL = screen column
+	mov	prompt,cl
+	call	editmode
 	jnc	lineok
-	call	ccpcall
 	mov	al,2
-	jne	fallback
-	inc	al
-fallback:
-	ret
-; ZF identifies the CCP's function 10 caller. ES is the guest segment.
-ccpcall:
-	mov	di,es:word ptr .usrsp
-	cmp	es:word ptr [di],ccpret
 	ret
 lineok:
+	mov	si,bx
 	mov	le_column,al
 	jmp	le_edit
 
@@ -38,7 +29,7 @@ ctle	equ	5
 
 le_input:
 	xor	al,al
-	xchg	al,es:byte ptr .pendkey
+	xchg	al,es:byte ptr 2[si]
 	or	al,al
 	jnz	inputend
 	push	bx
@@ -46,9 +37,11 @@ le_input:
 	push	dx
 	push	di
 	push	bp
+	push	si
 	push	es
 	call	editkey
 	pop	es
+	pop	si
 	pop	bp
 	pop	di
 	pop	dx
@@ -106,10 +99,7 @@ echodone:
 echochar:
 	call	le_raw
 	inc	le_column
-	cmp	es:byte ptr .listcpy,0
-	je	echoret
-	call	le_raw			; this CBIOS maps LIST to console output
-echoret:
+	; LIST shares this screen. Ctrl-P still toggles BDOS output after editing.
 	ret
 
 le_edit:
@@ -244,18 +234,16 @@ ed_notr:
 ed_insert:
 	cmp	dl,10h
 	jne	ed_notp
-	xor	es:byte ptr .listcpy,1
+	xor	es:byte ptr 1[si],1
 	jmp	ed_read
 ed_notp:
 	cmp	dl,3
 	jne	ed_store
 	or	bx,bx
 	jz	ed_abort
-	; Applications may embed ^C after another byte. At the CCP prompt
-	; it cancels anywhere on the line. Identify the caller by its saved
-	; return PC, not by inspecting or parsing the contents of the line.
-	call	ccpcall
-	jne	ed_store
+	; Only application input permits an embedded Ctrl-C.
+	cmp	prompt,0
+	je	ed_store
 ed_abort:
 	mov	dl,'^'
 	call	ed_raw
@@ -293,17 +281,22 @@ ed_put:
 	inc	ed_pos[bp]
 	cmp	bx,ed_pos[bp]
 	je	ed_append
-	jmp	ed_changed
+	jmp	ed_middle
 ed_append:
 ; Appending is the common case: no whole-line repaint is needed.
 	call	ed_echo
 	mov	ax,ed_col[bp]
 	mov	ed_end[bp],ax
+	jmps	ed_stored
+ed_middle:
+	call	ed_redraw
+ed_stored:
+	; Only a newly stored byte can complete input. Recall stays editable.
 	mov	di,ed_buf[bp]
 	cmp	bl,es:[di]
 	jb	ed_again
-	call	ccpcall			; a full command still waits for Return
-	je	ed_again
+	cmp	prompt,0		; a full command still waits for Return
+	jne	ed_again
 	jmp	ed_accept		; preserve function 10 completion for applications
 ed_again:
 	jmp	ed_read
@@ -428,7 +421,7 @@ ed_finish:
 	mov	le_column,0
 	mov	sp,bp
 	pop	bp
-	mov	es:byte ptr .doscol,0
+	mov	es:byte ptr [si],0
 	xor	al,al
 	ret
 
@@ -691,6 +684,7 @@ rl_done:
 	ret
 
 ; Emit the last byte explicitly so the CMD memory bound includes recall.
+prompt		db	0
 le_column	db	0
 recall_linebuf	db	0
 	rb	126

@@ -135,7 +135,7 @@ Some of the tools of CP/M-80 have been renamed to coexist properly with CP/M-86 
 | `pip` | Original | CP/M 2.2 PL/M file transfer utility with DRI fixes |
 | [`runz80`](commands/runz80/runz80.asm) | — | Runs a Z80 program with the resident interpreter. A bare name tries `.zpm` then `.com` on the selected drive. Pass guest arguments after the program name. Requires 84 KiB RAM. |
 | `stat` | Original | CP/M 2.2 PL/M disk and file status utility |
-| `submit` | Original | CP/M 2.2 PL/M batch processor. The queue stays on the drive where you start the batch, including across drive changes and warm boots. |
+| `submit` | Original | CP/M 2.2 PL/M batch processor. The CCP keeps the queue on its original drive and in its original user area across warm boots. `USER` changes the user for subsequent commands. |
 | `sysgen` | Original | CP/M 2.2 system-track installer |
 | `cls` | — | Clears the console screen and homes the cursor with ESC E |
 | `ver80` | — | 8080 assembly utility reporting BDOS version, machine type, BDOS and BIOS addresses, and TPA size |

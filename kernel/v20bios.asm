@@ -1,6 +1,5 @@
 	title 'CP/M-80 IBM PC 320K BIOS'
 	maclib map80
-	maclib bdosusr
 	org	biobase
 	jmp	cold
 	jmp	warm
@@ -20,41 +19,29 @@
 	jmp	listst
 	jmp	sectran
 
-; Optional PC floppy interface follows the 17 standard BIOS jumps.
-; DFORM checks the signature before calling through this entry.
+	; PCGATE also serves buffered console input and user changes.
 	db	'DF32'
+gateoff equ	$-pcgate
 	jmp	native
 
-; Only the installed PC BDOS dispatches function 10 here. The archived
-; image and the page-zero BDOS entry stay intact. DE is the caller buffer.
 	db	'Z802'		; resident RUNZ80 interface, version 2 (CCP at E100h)
 zcall:	call	native		; 3Dh returns 1 for a hardware warm boot
 	ora	a
-	rz			; native editor accepted the line
-	dcr	a
-	jz	0		; historical Ctrl-C warm boot
-	dcr	a
-	jz	oldread		; application uses the original BDOS reader
-	sta	ccpread		; gate keyboard cancellation for this CCP read
-	call	oldread
-	xra	a
-	sta	ccpread
-	ret
-linein:	mvi	a,3eh
-	jmp	zcall
-ccpread: db	0
+	rz
+	jmp	0
 
-cold:	lxi	h,linein
-	shld	fnbase+20	; install once; warm boot only restores CCP
-	lxi	sp,80h	; native call below needs a valid 8080 stack
+; Both execution engines enter native services at PCSTUB.
+stuboff equ	$-pcstub
+native:	db	0edh,0edh,82h	; NEC CALLN 82h
+	ret
+
+cold:	lxi	sp,80h	; native call below needs a valid 8080 stack
 	xra	a
 	sta	3
 	call	native	; function 0: CP/M boot drive from loader DL
 	sta	4
 	jmp	start
-warm:	xra	a
-	sta	ccpread
-	lxi	sp,80h	; transient may leave its stack inside the CCP
+warm:	lxi	sp,80h	; transient may leave its stack inside the CCP
 	mvi	a,1	; restore the CCP from its native resident copy
 	call	native
 start:	lxi	sp,80h
@@ -75,18 +62,7 @@ start:	lxi	sp,80h
 status:	mvi	a,2
 	jmp	native
 conin:	mvi	a,3
-	call	native
-	cpi	3
-	rnz
-	lda	ccpread
-	ora	a
-	mvi	a,3
-	rz
-	mvi	c,'^'
-	call	conout
-	mvi	c,'C'
-	call	conout
-	jmp	0
+	jmp	native
 conout:	mvi	a,4
 	jmp	native
 listst:	mvi	a,0ffh
@@ -101,13 +77,13 @@ setdma:	mvi	a,12
 read:	mvi	a,13
 	jmp	native
 write:	mvi	a,14
-native:	db	0edh,0edh,82h	; NEC CALLN 82h
-	ret
+	jmp	native
 
 ; Per-drive DPH scratch and allocation vectors belong to BDOS. Disk
 ; buffers may be shared. Native SELDSK supplies the label DPB for HDs;
 ; removable 320K drives use independent changed-media checksum vectors.
 select:	mov	b,e	; BDOS login flag, bit 0 set on subsequent selects
+	lxi	h,flpdpb
 	lxi	d,hddpb
 	mvi	a,9
 	call	native
@@ -141,7 +117,7 @@ hddph:	dw	0,0,0,0,dirbuf,hddpb,0,hdalv
 dirbuf:	ds	128
 checkv:	ds	256	; four removable disks, max 256 directory entries each
 allocv:	ds	180	; four vectors for up to 355 blocks each
-flpdpb:	ds	60	; one 15-byte DPB per floppy, directly before hddpb
+flpdpb:	ds	60	; one 15-byte DPB per floppy
 hddpb:	ds	30
 hdalv:	ds	1024	; two vectors for up to 4096 blocks each; ends at FFFFh
 	end

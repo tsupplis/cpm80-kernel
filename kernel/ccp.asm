@@ -23,7 +23,7 @@ bdosl	set	$+800h		;bdos location
 tran	equ	100h
 tranm	equ	$
 ccploc	equ	$
-pcport equ ccploc ne 0 ; relocated standalone PC build
+; The build selects PCPORT independently of the load address.
 	if pcport
 bdosl	set	dosbase		;the PC CCP is 0900h long
 	endif
@@ -123,13 +123,28 @@ prin0:	mov a,m! ora a! rz ;stop on 00
 ;
 initialize:
 	if pcport
-	; A holds the login disk. A pending queue stays on its original drive.
-	mov e,a! lda qdrive! ora a! jnz qknown
-	mov a,e! inr a
-qknown: sta subfcb! dcr a! mov e,a! mvi c,42! call bdos
-	; Reset returns FF if the directory has a dollar file. readcom opens
-	; the exact name before executing anything.
-	mov e,a! lda subfcb! ana e! sta qdrive! mov a,e! ret
+	; Resume the pinned queue on warm boot. A new queue belongs to the
+	; login drive and user. Reset's dollar-file hint is not an exact match.
+	inr a! sta subfcb
+	lda qdrive! ora a! jnz qknown
+	call getuser! sta quser! jmp qreset
+qknown: sta subfcb
+qreset: call qenter
+	lda subfcb! dcr a! mov e,a! mvi c,42! call bdos
+	ora a! jz qresult
+	lxi d,subfcb! call search
+	mvi a,0! jz qresult
+	lda subfcb
+qresult: sta qdrive
+	call qleave
+	lda qdrive! ora a! rz
+	mvi a,0ffh! ret
+;
+; Only queue I/O runs as its owner. Commands run under the selected user.
+qenter: call getuser! sta runuser
+	lda quser! mov e,a! jmp setuser
+qleave: lda runuser! mov e,a! jmp setuser
+runuser: db 0
 	else
 	mvi c,initf! jmp bdos
 	endif
@@ -212,13 +227,14 @@ translate:
 ;
 readcom:
 	;read the next command into the command buffer
-	;check for submit file
+	if pcport
+	call saveuser ; keep the command user for error recovery during queue I/O
+	lda submit! ora a! jz prompt
+	call qenter
+	else
 	lda submit! ora a! jz nosub
-		;scanning a submit file
-		;change drives to open and read the file
-		if not pcport
-		lda cdisk! ora a! mvi a,0! cnz select
-		endif
+	lda cdisk! ora a! mvi a,0! cnz select
+	endif
 		;have to open again in case xsub present
                 lxi d,subfcb! call open! jz nosub ;skip if no sub
 		lda subrc! dcr a ;read last record(s) first
@@ -233,7 +249,9 @@ readcom:
 			inx h! dcr m ;one less record
 			lxi d,subfcb! call close! jz nosub
 			;close went ok, return to original drive
-			if not pcport
+			if pcport
+			call qleave
+			else
 			lda cdisk! ora a! cnz select
 			endif
 			;print to the 00
@@ -241,12 +259,24 @@ readcom:
 			call break$key! jz noread
 			call del$sub! jmp ccp ;break key depressed
 			;
-	nosub:	;no submit file! call del$sub
-	;translate to upper case, store zero at end
+	nosub:
+	if pcport
+	call qleave ; failed open/read/close, including an exhausted queue
+	endif
+	call del$sub
+	if not pcport
 	call saveuser ;user # save in case control c
+	else
+prompt:
+	; Mark this call only. XSUB may handle the request without entering BDOS.
+	mvi a,1! sta cmdmode
+	endif
 	mvi c,rbuff! lxi d,maxlen! call bdos
-cmdret:	; function 10 return site identifies CCP input to the PC editor
+	if pcport
+	xra a! sta cmdmode
+	else
 	call setdiska ;no control c, so restore diska
+	endif
 	noread:	;enter here from submit file
 	;set the last character to zero for later scans
 	lxi h,comlen! mov b,m ;length is in b
@@ -284,7 +314,8 @@ del$sub:
 	mvi m,0 ;submit flag is set to false
 	if pcport
 	xra a! sta qdrive ; release the pinned drive before returning to the prompt
-	lxi d,subfcb! jmp delete
+	call qenter
+	lxi d,subfcb! call delete! jmp qleave
 	else
 	xra a! call select ;on drive a to erase file
 	lxi d,subfcb! call delete
@@ -470,6 +501,9 @@ ccpclear:
 ccpstart:
 	;enter here from boot loader
 	lxi sp,stack! push b ;save initial disk number
+	if pcport
+	xra a! sta cmdmode ; a warm boot can interrupt a prompt
+	endif
         ;(high order 4bits=user code, low 4bits=disk#)
 	mov a,c! rar! rar! rar! rar! ani 0fh ;user code
 	mov e,a! call setuser ;user code selected
@@ -478,7 +512,7 @@ ccpstart:
 	pop b! push b! mov a,c! ani 0fh
 	endif
         call initialize ;0ffh in accum if $ file present
-        sta submit ;submit flag set if $ file present
+        sta submit ; PC reset has verified the queue name
         pop b ;recall user code and disk number
 	mov a,c! ani 0fh ;disk number in accumulator
         sta cdisk ;clears user code nibble
@@ -736,6 +770,10 @@ save:
 rename:
 	;rename a file on a specific disk
 	call fillfcb0! jnz comerr ;must be unambiguous
+	if pcport
+	; Reject an empty destination before selecting a drive or changing the directory.
+	lda comfcb+1! cpi ' '! jz comerr
+	endif
 	lda sdisk! push psw ;save for later compare
 	call setdisk ;disk selected
 	call searchcom ;is new name already there?
@@ -785,8 +823,14 @@ userfunc:
 	lda comfcb+1! cpi ' '! jnz user0
 		;no file name, but may be disk switch
 		lda sdisk! ora a! jz endcom ;no disk name if 0
+		if pcport
+		; Login can warm boot. Keep the last good user and drive at 0004h until it returns.
+		dcr a! push psw! call select! pop psw
+		sta cdisk! call saveuser! jmp endcom
+		else
 		dcr a! sta cdisk! call setdiska ;set user/disk
 		call select! jmp endcom
+		endif
 	user0:	;file name is present
 		lxi d,comfcb+9! ldax d! cpi ' '! jnz comerr ;type ' '
 		push d! call setdisk! pop d! lxi h,comtype ;.com
@@ -837,7 +881,12 @@ foundcom:
 			lxi d,fcb! lxi h,comfcb! mvi b,33! call move0
 			endif
 			;move command line to buff
+			if pcport
+			; Skip only the blanks before the program. Preserve the argument spacing.
+			lxi d,combuf! call deblank! xchg
+			else
 			lxi h,combuf
+			endif
 		bmove0:	mov a,m! ora a! jz bmove1! cpi ' '! jz bmove1
 			inx h! jmp bmove0 ;for another scan
 			;first blank position found

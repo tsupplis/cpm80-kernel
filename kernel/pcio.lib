@@ -17,13 +17,15 @@ vidstat:
 	org	vidorg+9
 vidkey:
 	org	vidorg+12
-editkey:
+editkey:	; AL = key. Caller saves all live registers.
 	org	vidorg+15
-editmode:
+editmode:	; CF = fallback, AL = column. Preserves BX, DX and ES.
 	org	vidorg+18
-edithide:
+edithide:	; Hide and show preserve BX, SI, BP and ES.
 	org	vidorg+21
 editshow:
+	org	vidorg+24
+viduser:
 	org	edorg
 editline:
 ; Z80 overlay begins above the native area needed by an 80 KiB machine.

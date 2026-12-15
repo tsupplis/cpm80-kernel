@@ -101,7 +101,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     for name, data in (extra or {}).items():
         (folder / 'extra.bin').write_bytes(data)
-        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'extra.bin', '0:' + name)
+        dest = name if ':' in name else '0:' + name
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'extra.bin', dest)
     # Run an 8080 transient through BDOS, then jump to zero for a warm boot.
     # SAVE will write these exact two records back from the transient area.
     direct80 = direct == KERNEL / 'cpm80.sys' and not cpu
@@ -116,10 +117,11 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                                 ' 7d fe 06 c2 0b 01 c3 00 00') + b'CCP CLOBBERED$'
         (folder / 'clobber.com').write_bytes(clobber.ljust(128, b'\x1a'))
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'clobber.com', '0:CLOBBER.COM')
-        shutil.copyfile(ROOT / 'tests/edit80.asm', folder / 'edit80.asm')
-        run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'edit80')
-        run('pcdev_hexcom', 'edit80')
-        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'edit80.com', '0:EDIT80.COM')
+        for name in ('edit80', 'field80', 'status80'):
+            shutil.copyfile(ROOT / f'tests/{name}.asm', folder / f'{name}.asm')
+            run('tnylpo', '-n', ROOT / 'dev/mac80.com', name)
+            run('pcdev_hexcom', name)
+            run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', name + '.com', '0:' + name + '.COM')
         # Output a byte stream directly via CBIOS CONOUT (WBOOT+9).
         # Wait in BDOS console input so the monitor can inspect attributes.
         shutil.copyfile(KERNEL.parent / 'tests/vt52.asm', folder / 'video.asm')
@@ -180,12 +182,31 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             command('dir')
             wait('CPM      SYS', prompt=True)
         if direct80:
+            # LIST aliases the display. Ctrl-P must leave the cursor in sync.
+            for name in ('+Ctrl p -Ctrl', 'a', 'b', 'Left', 'c', '+Ctrl p -Ctrl'):
+                send('key ' + name + '\nc 20000')
+            wait('A>acb', at_cursor=True, timeout=6)
+            send('key +Ctrl u -Ctrl\nc 20000')
             # Fill the CCP buffer without Return. An extra key must be
             # ignored, and deletion must free exactly one character.
             for keyname in ['x'] * 125 + ['y', 'z', 'q', 'Backspace', 'b']:
                 send('key ' + keyname + '\nc 20000')
             wait('xxxyb', at_cursor=True)
+            # Fill the final slot by insertion. The CCP must still await Return.
+            for name in ('Backspace', 'Left', 'c', 'q'):
+                send('key ' + name + '\nc 20000')
+            wait('xxxcy', at_cursor=True)
             send('key +Ctrl u -Ctrl\nc 20000')
+            command('field80')
+            wait('FIELDS>', at_cursor=True)
+            for name in ('a', 'b', 'c', 'd', 'a', 'b', 'd', 'Left', 'c', 'b', 'c', 'd', 'Home', 'a', 'z'):
+                send('key ' + name + '\nc 28000')
+            wait('FIELDS OK', prompt=True, timeout=6)
+            command('status80')
+            screen = wait('STATUS>', at_cursor=True)
+            assert screen.splitlines()[24].strip() == 'CP/M-80 V2.2 U12', screen
+            send('key k')
+            wait('STATUS OK', prompt=True, timeout=6)
             command('edit80')
             wait('APP INPUT>', at_cursor=True)
             for name in ('a', '+Ctrl c -Ctrl', 'b', 'Return'):
@@ -484,6 +505,166 @@ def check_media(folder, size, minimum_ram=False):
     assert actual.startswith(expected) and len(actual)-len(expected) < 128, f'{size}K B: to A: copy'
 
 
+def check_list_echo():
+    """Compare screen text and returned input for both function 10 readers."""
+    def exercise(c, screen):
+        c.command('echo80')
+        for prompt in ('PLAIN>', 'EDIT>'):
+            c.wait(prompt, at_cursor=True, timeout=6)
+            for key in ('+Ctrl p -Ctrl', 'a', 'b', 'Backspace', 'c', '+Ctrl p -Ctrl', 'Return'):
+                c.send('key ' + key + '\nc 28000')
+        screen = c.wait('RESULT=ac!', prompt=True, timeout=6)
+        lines = [row.rstrip() for row in screen.splitlines()[:24]]
+        i = lines.index('A>echo80')
+        assert lines[i+1:i+5] == ['PLAIN>ac', 'RESULT=ac', 'EDIT>ac', 'RESULT=ac!'], screen
+
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / 'echo80.asm').write_bytes((ROOT / 'tests/echo80.asm').read_bytes())
+        for cmd in (('tnylpo', '-n', ROOT / 'dev/mac80.com', 'echo80'), ('pcdev_hexcom', 'echo80')):
+            subprocess.run(cmd, cwd=d, check=True, stdout=subprocess.PIPE, timeout=15)
+        run_case(d, KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20',
+                 extra={'ECHO80.COM': (d / 'echo80.com').read_bytes()}, after=exercise)
+    print('PASS Ctrl-P fallback, enhanced editing and direct LIST', flush=True)
+
+
+def check_relogin():
+    """The replacement adds a file that owns a previously free block."""
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / 'relogin.asm').write_bytes((ROOT / 'tests/relogin.asm').read_bytes())
+
+        def run(*args):
+            subprocess.run(args, cwd=d, check=True, timeout=15, stdout=subprocess.PIPE)
+
+        run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'relogin')
+        run('pcdev_hexcom', 'relogin')
+        extra = {'RELOGIN.COM': (d / 'relogin.com').read_bytes()}
+
+        def swap(c, screen):
+            c.command('relogin')
+            c.wait('SWAP>', at_cursor=True, timeout=6)
+            (d / 'other.img').write_bytes((d / 'logical.img').read_bytes())
+            (d / 'fill').write_bytes(b'K' * 32768)
+            run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'other.img', 'fill', '0:EXTRA.BIN')
+            run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'other.img', 'swap.img')
+            c.send('m disk.id 0')
+            c.send('m disk.eject 0')
+            c.send('m disk.insert swap.img')
+            c.send('key ' + key)
+            screen = c.wait('RELOGIN ', prompt=True, timeout=6)
+            assert 'RELOGIN OK' in screen, (mode, screen)
+            c.command('dir')
+            c.wait('EXTRA    BIN', prompt=True, timeout=6)
+
+        for number, mode in enumerate(('select', 'default FCB', 'explicit FCB', 'wildcard'), 1):
+            key = str(number)
+            run_case(d, KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20', extra=extra, after=swap)
+            print(f'PASS reset and relogin ({mode})', flush=True)
+
+
+def check_disk_errors():
+    """Compare every byte after rejected operations and a writable control."""
+    # Set T1 in the default FCB, call BDOS 30, then warm boot.
+    attr = bytes.fromhex('21 65 00 7e f6 80 77 11 5c 00 0e 1e cd 05 00 c3 00 00')
+    protect = bytes.fromhex('0e 1c cd 05 00')  # BDOS 28, protect current disk
+
+    def rejected(c, screen):
+        for name in ('=check.txt', 'c:=check.txt'):
+            c.command('ren ' + name)
+            c.wait(name.upper() + '?', prompt=True)
+        c.command('protect check.txt')
+        c.wait('Bdos Err On A: R/O', at_cursor=True)
+        c.send('key Return')
+        c.wait('Bdos Err On A: R/O', prompt=True)
+        c.command('user 3')
+        c.wait('CP/M-80 V2.2 U3', prompt=True)
+        for line in ('dir c:', 'c:'):
+            c.command(line)
+            c.wait('Bdos Err On C: Select', at_cursor=True)
+            c.send('key Return')
+            screen = c.wait('A>' + line, prompt=True, timeout=6)
+            assert screen.splitlines()[24].strip() == 'CP/M-80 V2.2 U3', screen
+
+    def writable(c, screen):
+        c.command('ren moved.txt=check.txt')
+        c.wait('A>ren moved.txt=check.txt', prompt=True)
+        c.command('flag moved.txt')
+        c.wait('A>flag moved.txt', prompt=True)
+
+    for action in (rejected, writable):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            extra = {'CHECK.TXT': b'original\r\n\x1a', 'PROTECT.COM': protect + attr, 'FLAG.COM': attr}
+            run_case(d, KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20', extra=extra, after=action)
+            subprocess.run([sys.executable, ROOT / 'tools/pack_floppy_order.py', 'untwist',
+                            'boot.img', 'after.img'], cwd=d, check=True, timeout=10)
+            expected = bytearray((d / 'logical.img').read_bytes())
+            if action is writable:
+                # The only legal change is the name and T1 bit in this directory entry.
+                i = next(i for i in range(4096, 6144, 32) if expected[i:i+12] == b'\0CHECK   TXT')
+                expected[i+1:i+12] = b'MOVED   TXT'
+                expected[i+9] |= 0x80
+            assert (d / 'after.img').read_bytes() == expected, action.__name__
+            print(f'PASS disk selection, rename and attributes ({action.__name__})', flush=True)
+
+
+def check_batch_owner():
+    """USER must survive a transient warm boot without taking the other user's queue."""
+    def queue(*lines):
+        return b''.join((bytes([len(line)]) + line).ljust(128, b'\0') for line in reversed(lines))
+
+    # Print the single-digit user via BDOS 32, then jump to zero.
+    who = bytes.fromhex('1e ff 0e 20 cd 05 00 c6 30 5f 0e 02 cd 05 00 c3 00 00')
+    other = queue(b'USER 9')
+    extra = {'$$$.SUB': queue(b'USER 3', b'WHO', b'USER 0', b'DIR CPM.SYS'),
+             '3:$$$.SUB': other, 'WHO.COM': who}
+
+    def done(c, screen):
+        screen = c.wait('A: CPM      SYS', prompt=True)
+        lines = [row.rstrip() for row in screen.splitlines()[:24] if row.strip()]
+        assert lines[lines.index('A>USER 3'):] == [
+            'A>USER 3', 'A>WHO', '3', 'A>USER 0', 'A>DIR CPM.SYS', 'A: CPM      SYS', 'A>'], screen
+        assert screen.splitlines()[24].strip() == 'CP/M-80 V2.2 U0', screen
+        # A prompt can precede a queued command. Wait for actual keyboard input.
+        c.command('dir who.com')
+        c.wait('WHO      COM', prompt=True, timeout=6)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        run_case(d, KERNEL / 'cpm80.sys', (), None, 'A: CPM      SYS', cpu='v20',
+                 timeout=8, extra=extra, after=done)
+        subprocess.run([sys.executable, ROOT / 'tools/pack_floppy_order.py', 'untwist',
+                        'boot.img', 'after.img'], cwd=d, check=True, timeout=10)
+        directory = (d / 'after.img').read_bytes()[4096:6144]
+        owners = [directory[i] for i in range(0, len(directory), 32)
+                  if directory[i] != 0xe5 and directory[i+1:i+12] == b'$$$     SUB']
+        assert owners == [3], owners
+        subprocess.run(['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'after.img', '3:$$$.SUB', 'other.sub'],
+                       cwd=d, check=True, timeout=10)
+        assert (d / 'other.sub').read_bytes() == other
+    print('PASS batch ownership across USER and warm boot', flush=True)
+
+
+def check_command_tail():
+    # Print the counted argument bytes at 0080h via BDOS 9.
+    tail = bytes.fromhex('3a 80 00 5f 16 00 21 81 00 19 36 24 11 81 00 0e 09 cd 05 00 c3 00 00')
+
+    def verify(c, screen):
+        for line in ('tail one', '   tail  one   two', '  a:tail arg', '  tail'):
+            c.command(line)
+            echo = 'A>' + line
+            screen = c.wait(echo, prompt=True, timeout=6)
+            rows = [r.rstrip() for r in screen.splitlines()[:24] if r.strip()]
+            args = line.lstrip().partition(' ')[2]
+            assert rows[rows.index(echo)+1:-1] == ([' ' + args.upper()] if args else []), screen
+
+    with tempfile.TemporaryDirectory() as tmp:
+        run_case(Path(tmp), KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20',
+                 extra={'TAIL.COM': tail}, after=verify)
+    print('PASS command tail preserves argument spacing', flush=True)
+
+
 def check_profile():
     """PROFILE.SUB runs once from the CCP on a cold boot, never on a warm boot."""
     submit = (ROOT / 'commands/submit/submit.com').read_bytes()
@@ -513,6 +694,8 @@ def check_profile():
 
     for label, extra, expected, after in (
             ('PROFILE.SUB runs on cold boot only', {**base, 'PROFILE.SUB': profile}, 'PROFILE RAN', warm),
+            ('unrelated dollar file allows PROFILE.SUB',
+             {**base, 'PROFILE.SUB': profile, '$TEMP.TXT': hello}, 'PROFILE RAN', warm),
             ('no PROFILE.SUB', base, 'A>', absent),
             ('$$$.sub has priority over PROFILE.SUB', {**base, 'PROFILE.SUB': profile, '$$$.SUB': seeded},
              'SEEDED', seed)):
@@ -590,6 +773,11 @@ def main():
                 run_case(Path(folder), KERNEL / 'cpm80.sys', (), None, cpm80, format_floppy=size)
             print(f'PASS DFORM {size}K: drive checks, cancellation, full format and byte comparison', flush=True)
         return
+    check_list_echo()
+    check_relogin()
+    check_disk_errors()
+    check_command_tail()
+    check_batch_owner()
     check_profile()
     # Truncate inside the final allocation block: counting whole blocks
     # would incorrectly let this through despite the missing file record.

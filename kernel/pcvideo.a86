@@ -6,7 +6,6 @@
 ; Public entries (pcio.lib): initialize, output CL, poll/read keyboard in AL.
 	cseg
 	include pcio.lib
-	include bdosusr.lib
 	org	vidorg
 	jmp	initvideo
 	jmp	VIDOUT
@@ -16,6 +15,7 @@
 	jmp	linecheck
 	jmp	linehide
 	jmp	lineshow
+	jmp	setuser
 BS	equ	8
 LF	equ	10
 CR	equ	13
@@ -27,7 +27,6 @@ ERASE_ATTR equ	7fh
 VIDOUT:	call	refreshuser
 	jmp	word ptr STATE
 initvideo:
-	mov	userseg,es	; segment containing the running 8080 BDOS
 	mov	ah,0fh
 	int	10h
 	cmp	al,3
@@ -129,10 +128,22 @@ lineold:
 linehide:
 	mov	ax,CURCUR
 	mov	edshape,ax
-	jmp	VCUROFF
+	mov	cx,CURLOFF
+	jmps	lineshape
 lineshow:
 	mov	cx,edshape
-	jmp	VSETCUR1
+lineshape:
+	; Keep editor state across the ROM cursor call.
+	push	bx
+	push	si
+	push	bp
+	push	es
+	call	VSETCUR1
+	pop	es
+	pop	bp
+	pop	si
+	pop	bx
+	ret
 linekey:
 	mov	edkeys,1
 	call	KEYIN
@@ -827,14 +838,13 @@ VPCOMP:
 	mov	word ptr STATE,offset VIDNORM
 	ret				; To normalacy
 
-; Read the live function-32 user without reentering BDOS from its BIOS.
-; Update the saved title even while hidden. Redraw only on a change and
-; preserve the caller's console character, parser state and cursor.
+; Apply only the latest user on console activity. Temporary user changes
+; during program lookup must not flash on the status row.
+setuser:
+	mov	curuser,cl
+	ret
 refreshuser:
-	push	es
-	mov	es,userseg
-	mov	al,es:byte ptr .usraddr
-	pop	es
+	mov	al,curuser
 	cmp	al,lastuser
 	je	userdone
 	mov	lastuser,al
@@ -958,7 +968,7 @@ CURCUR	dw	0607h
 CURLON	dw	0607h
 CURLOFF	dw	2607h
 bosflag	db	0ffh
-userseg	dw	0
+curuser	db	0
 lastuser db	0
 title80	db	' CP/M-80 V2.2 U'
 digits80 db	'0',0,0
