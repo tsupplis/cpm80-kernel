@@ -1,5 +1,7 @@
 # CP/M-80 2.2 for the IBM PC Compatible with a NEC V20/V30
 
+Releases include ready-to-boot disk images. The distribution builds from source. Deep code reviews and bug fixing has been performed.
+
 **This project is an add-on to CP/M-86 for IBM PCs with a NEC V20/V30 but can also be used as a fully autonomous CP/M-80.**
 
 Command-line editing with recall and EDIX, a full-screen text editor, command search in user 0, make this venerable system easier to use every day, whether you’re correcting a command or revising a program.
