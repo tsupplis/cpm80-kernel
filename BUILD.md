@@ -21,14 +21,27 @@ The makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run 
 
 `make images` copies the six release floppies from `media/` to the root. `make dist` also creates `disks.zip`.
 
+DFORM embeds its own 4096-byte `commands/dform/boottrk.dat`. The top-level build
+checks it against the first track of the 320 KiB image. After a boot-stage
+change, verify the rebuilt stages, update `kernel/boot.sha`, then refresh
+the track from the newly built image when the comparison reports a mismatch.
+
+```sh
+dd if=media/cpm80-320.img of=commands/dform/boottrk.dat bs=4096 count=1
+make -C commands/dform clean
+make check
+```
+
 ## Verification
 
-Run the module checks from the repository root in a terminal. Each independent
-build gets one source file, its declared interfaces and the kernel Makefile.
+Run the module checks from the repository root in a terminal. Each isolated
+kernel build gets one source file, its declared interfaces and the kernel Makefile.
+DFORM gets its own sources and boot track in a checkout without a kernel directory.
 The 8080 builds also get the project's MAC assembler. The tests compare the
 resulting files byte for byte with the integrated build.
 
 ```sh
+make
 make -C kernel check cpmboot.sys
 python3 tests/modules.py
 ```
@@ -50,8 +63,9 @@ python3 tests/cpmboot.py --dform
 python3 commands/runz80/test/runz80.py
 ```
 
-For interoperability tests, supply your own CP/M-86 system file. The
-hard-disk test also uses your CP/M-86 pip.cmd and an existing DR hard-disk image.
+The boot tests use `media/ref/cpm.sys` and `media/ref/ccpm.sys`. CCP/M-86
+tests use 640 KiB of RAM. Use `--cpm86` to try another CP/M-86 image.
+The optional hard-disk test also takes a CP/M-86 pip.cmd and a DR hard-disk image.
 The image must be bootable (created by HDMAINT). When its volume is larger than
 8 MiB, the test also boots CP/M-80 from it and copies a file above 8 MiB.
 

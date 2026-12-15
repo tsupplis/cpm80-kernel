@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KERNEL = ROOT / 'kernel'
+REF = ROOT / 'media/ref'
 
 
 class Console:
@@ -85,19 +86,18 @@ def guest(folder):
 
 def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=None,
              hd_geometry=None, cpm86=None, pip86=None, system80=None, cpu=None, timeout=20,
-             extra=None, after=None):
+             extra=None, after=None, boot_name='CPM.SYS'):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
     (folder / 'diskdefs').write_bytes((ROOT / 'media/diskdefs').read_bytes())
     run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
         '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
-    # Without a real CP/M-86 system, a renamed CP/M-80 stands in for it.
-    files = {'CPM.SYS': direct or KERNEL / 'cpmboot.sys',
+    files = {boot_name: direct or KERNEL / 'cpmboot.sys',
              'CPM80.SYS': system80 or KERNEL / 'cpm80.sys',
-             'CPM86.SYS': cpm86 or KERNEL / 'cpm80.sys',
-             'CCPM86.SYS': cpm86 or KERNEL / 'cpm80.sys'}
-    for name in ('CPM.SYS', *names):
+             'CPM86.SYS': cpm86 or REF / 'cpm.sys',
+             'CCPM86.SYS': REF / 'ccpm.sys'}
+    for name in (boot_name, *names):
         run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', files[name], '0:' + name)
     for name, data in (extra or {}).items():
         (folder / 'extra.bin').write_bytes(data)
@@ -143,6 +143,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             KERNEL.parent / 'commands/dform/dform.com', '0:DFORM.COM')
     run(sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist', 'logical.img', 'boot.img')
     cfg = (ROOT / 'media/cpm80.cfg').read_text()
+    if boot_name == 'CCPM.SYS' or 'CCPM86.SYS' in names:
+        cfg = re.sub(r'(ram\s*\{[^}]*size\s*=\s*)\d+K', r'\g<1>640K', cfg)
     if cpu:
         cfg = re.sub(r'(cpu\s*\{\s*model\s*=\s*)"[^"]*"', rf'\1"{cpu}"', cfg)
     attach_roms(folder)
@@ -159,7 +161,13 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             wait('Select 1 or 2', timeout=timeout)
             if key != 'timeout':
                 send('key ' + key)
-        screen = wait(expected, timeout=timeout)
+        # A filename announcement precedes the first payload read. Require
+        # the selected OS to finish initialization and reach the prompt.
+        screen = wait(expected, prompt=expected in ('Console=0', 'Memory (Kb)'), timeout=timeout)
+        if expected == 'Console=0':
+            assert 'Concurrent CP/M' in screen, screen
+        if expected == 'Memory (Kb)':
+            assert 'Console=0' not in screen and 'CP/M-80 V2.2 U0' not in screen, screen
         if after:
             after(console, screen)
         if not key:
@@ -711,7 +719,7 @@ def main():
     mode.add_argument('--media', action='store_true')
     mode.add_argument('--dform', action='store_true')
     mode.add_argument('--hard', type=Path, metavar='IMAGE')
-    parser.add_argument('--cpm86', type=Path, metavar='SYS', help='include CP/M-86 boot cases')
+    parser.add_argument('--cpm86', type=Path, metavar='SYS', help='override the bundled CP/M-86 system image')
     parser.add_argument('--pip86', type=Path, metavar='CMD', help='CP/M-86 PIP for disk interchange')
     args = parser.parse_args()
     cpm86 = args.cpm86.resolve() if args.cpm86 else None
@@ -787,33 +795,44 @@ def main():
         short.write_bytes((KERNEL / 'cpm80.sys').read_bytes()[:-128])
         run_case(d, None, both[:1], None, 'Invalid system image', system80=short)
         print('PASS selector rejects truncated code group', flush=True)
+    # One missing record inside an allocated block, a missing extent,
+    # and a short DATA group after a complete CODE group.
+    for name, image, size in (('record', KERNEL / 'cpm80.sys', -128),
+                              ('extent', REF / 'cpm.sys', 16384),
+                              ('DATA', REF / 'ccpm.sys', -128)):
+        with tempfile.TemporaryDirectory() as folder:
+            short = Path(folder) / 'short.sys'
+            short.write_bytes(image.read_bytes()[:size])
+            run_case(Path(folder), short, (), None, 'Error while reading System File',
+                     boot_name='CCPM.SYS' if name == 'DATA' else 'CPM.SYS')
+        print(f'PASS standalone loader rejects missing {name}', flush=True)
     with tempfile.TemporaryDirectory() as folder:
         run_case(Path(folder), KERNEL / 'cpm80.sys', (), None,
                  'Press a key to reboot.', cpu='8088', timeout=5)
     print('PASS direct CP/M-80 rejects a non V20/V30 CPU', flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        run_case(Path(folder), REF / 'ccpm.sys', (), None, 'Console=0', boot_name='CCPM.SYS')
+    print('PASS direct CCP/M-86', flush=True)
+    cp86 = cpm86 or REF / 'cpm.sys'
+    cp_prompt = 'A>' if cpm86 else 'Memory (Kb)'
+    concurrent = ('CPM80.SYS', 'CCPM86.SYS')
     cases = [('direct CP/M-80', KERNEL / 'cpm80.sys', (), None, cpm80),
-             ('direct CP/M-86', cpm86, (), None, 'A>'),
-             ('only CP/M-86', None, both[1:], None, 'A>'),
+             ('direct CP/M-86', cp86, (), None, cp_prompt),
+             ('only CP/M-86', None, both[1:], None, cp_prompt),
              ('only CP/M-80', None, both[:1], None, cpm80),
-             ('select CP/M-86', None, both, '2', 'A>'),
-             ('timeout CP/M-86', None, both, 'timeout', 'A>'),
+             ('select CP/M-86', None, both, '2', cp_prompt),
+             ('timeout CP/M-86', None, both, 'timeout', cp_prompt),
              ('select CP/M-80', None, both, '1', cpm80),
-             ('neither file', None, (), None, 'Press a key to reboot.')]
+             ('neither file', None, (), None, 'Press a key to reboot.'),
+             ('only CCPM86.SYS', None, concurrent[1:], None, 'Console=0'),
+             ('CCPM86.SYS before CPM86.SYS', None, ('CPM86.SYS', 'CCPM86.SYS'), None, 'Console=0'),
+             ('select CCP/M-86', None, concurrent, '2', 'Console=0'),
+             ('timeout CCP/M-86', None, concurrent, 'timeout', 'Console=0'),
+             ('select CP/M-80 with CCP/M-86', None, concurrent, '1', cpm80)]
     for label, direct, names, key, expected in cases:
-        if not cpm86 and (label == 'direct CP/M-86' or 'CPM86.SYS' in names):
-            continue
         with tempfile.TemporaryDirectory() as folder:
-            run_case(Path(folder), direct, names, key, expected, cpm86=cpm86,
+            run_case(Path(folder), direct, names, key, expected, cpm86=cp86,
                      timeout=5 if label == 'neither file' else 20)
-        print(f'PASS {label}', flush=True)
-    # CCPM86.SYS is the CP/M-86 system whenever it is present.
-    for label, names, key, expected in (
-            ('only CCPM86.SYS', ('CCPM86.SYS',), None, 'Loading CCPM86.SYS'),
-            ('only CPM86.SYS', ('CPM86.SYS',), None, 'Loading CPM86.SYS'),
-            ('CCPM86.SYS before CPM86.SYS', ('CPM86.SYS', 'CCPM86.SYS'), None, 'Loading CCPM86.SYS'),
-            ('select CCPM86.SYS', ('CPM80.SYS', 'CCPM86.SYS'), '2', 'Loading CCPM86.SYS')):
-        with tempfile.TemporaryDirectory() as folder:
-            run_case(Path(folder), None, names, key, expected, timeout=5)
         print(f'PASS {label}', flush=True)
 
 

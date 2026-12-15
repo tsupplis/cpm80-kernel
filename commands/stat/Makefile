@@ -45,6 +45,7 @@ stat.mod: stat.obj mcd80.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
+	@echo "539e1c1239038e4e8eb2a17af83adba673636e7a6610a262f7e9f288f111fdd5  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

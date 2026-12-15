@@ -1,15 +1,16 @@
 ;	assembly language version of mem$move for ed speedup
 ;	version 2.0 of ED
 ;
-mem$move	equ	13cah
-moveflag	equ	1d34h
-direction	equ	1d20h
-front		equ	1d22h
-back		equ	1d24h
-first		equ	1d26h
-last		equ	1d28h
-baseline	equ	1c10h
-memory		equ	1d4dh
+; Addresses from LOCATE ed.mod CODE(0100H) STACKSIZE(80) SYMBOLS.
+mem$move	equ	1460h
+moveflag	equ	1dcah
+direction	equ	1db6h
+front		equ	1db8h
+back		equ	1dbah
+first		equ	1dbch
+last		equ	1dbeh
+baseline	equ	1ca6h
+memory		equ	1de5h
 ;
 forward		equ	1
 lf		equ	0ah

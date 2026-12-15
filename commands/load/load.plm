@@ -29,9 +29,10 @@ MON2: PROCEDURE(F,A) BYTE EXTERNAL;
     DECLARE F BYTE, A ADDRESS;
     END MON2;
 
-DECLARE SP ADDRESS;
+DECLARE SP ADDRESS, SCRATCH(33) BYTE, PENDING BYTE;
 
 BOOT: PROCEDURE;
+    IF PENDING THEN CALL MON1(19,.SCRATCH);
     STACKPTR = SP;
     RETURN;
     END BOOT;
@@ -155,7 +156,7 @@ MAKE: PROCEDURE(FCB);
 
 RENAME: PROCEDURE(FCB);
     DECLARE FCB ADDRESS;
-    CALL MON1(23,FCB);
+    DCNT = MON2(23,FCB);
     END RENAME;
 
     MOVE: PROCEDURE(S,D,N);
@@ -200,23 +201,26 @@ RELOC: PROCEDURE;
     P BYTE,
     L ADDRESS;
 
+    FLUSH: PROCEDURE;
+        /* Recycle one half of the ring. Gaps in later records read as zero. */
+        DECLARE I BYTE;
+        DO I = 0 TO 127;
+            BUFFER(I) = MBUFF(LOW(L));
+            MBUFF(LOW(L)) = 0;
+            L = L + 1;
+        END;
+        IF DISKWRITE(.SCRATCH) <> 0 THEN CALL PERROR(.('DISK WRITE$'));
+        P = P + 1;
+    END FLUSH;
+
     SETMEM: PROCEDURE(B);
-        /* SET MBUFF TO B AT LOCATION LA MOD LENGTH(MBUFF) */
-        DECLARE (B,I) BYTE;
-        IF LA < L THEN
-            CALL PERROR(.('INVERTED LOAD ADDRESS$'));
-            DO WHILE LA > L + LAST(MBUFF); /* WRITE A PARAGRAPH */
-                DO I = 0 TO 127; /* COPY INTO BUFFER */
-                BUFFER(I) = MBUFF(LOW(L)); L = L + 1;
-                END;
-            /* WRITE BUFFER ONTO DISK */
-            P = P + 1;
-            IF DISKWRITE(FCBA) <> 0 THEN
-                DO; CALL PERROR(.('DISK WRITE$'));
-                END;
-            END;
+        DECLARE B BYTE;
+        IF LA < L THEN CALL PERROR(.('INVERTED LOAD ADDRESS$'));
+        DO WHILE LA - L > LAST(MBUFF);
+            CALL FLUSH;
+        END;
         MBUFF(LOW(LA)) = B;
-        END SETMEM;
+    END SETMEM;
 
     DIAGNOSE: PROCEDURE;
 
@@ -274,6 +278,9 @@ RELOC: PROCEDURE;
     /* INITIALIZE */
     SA, FA, NB = 0;
     P = 0; /* PARAGRAPH COUNT */
+    DO TA = 0 TO LAST(MBUFF);
+        MBUFF(TA) = 0;
+    END;
     TA,L = TPA;  /* BASE ADDRESS OF TRANSIENT ROUTINES */
     SBUFF(0) = EOFILE;
 
@@ -282,14 +289,21 @@ RELOC: PROCEDURE;
 
         DO FOREVER;
         /* SCAN THE : */
-            DO WHILE GETCHAR <> ':';
+            DO WHILE (RT := GETCHAR) <> ':';
+                IF RT = EOFILE THEN CALL PERROR(.('UNEXPECTED EOF$'));
             END;
 
         /* SET CHECK SUM TO ZERO, AND SAVE THE RECORD LENGTH */
         CS = 0;
         /* MAY BE THE END OF TAPE */
         IF (RL := READCS) = 0 THEN
-                GO TO FIN;
+            DO; /* Check the start address, record type and checksum too. */
+            DO RT = 1 TO 4;
+                RL = READCS;
+            END;
+            IF CS <> 0 THEN CALL PERROR(.('CHECK SUM ERROR$'));
+            GO TO FIN;
+            END;
         NB = NB + RL;
 
         TA, LA = MAKE$DOUBLE(READCS,READCS);
@@ -303,7 +317,7 @@ RELOC: PROCEDURE;
             DO WHILE (RL := RL - 1) <> 255;
             CALL SETMEM(READCS); LA = LA+1;
             END;
-        IF LA > FA THEN FA = LA - 1;
+        IF LA - 1 > FA THEN FA = LA - 1;
 
         /* NOW READ CHECKSUM AND COMPARE */
         IF CS + READBYTE <> 0 THEN
@@ -313,11 +327,10 @@ RELOC: PROCEDURE;
         END;
 
     FIN:
-    /* EMPTY THE BUFFERS */
-    TA = LA;
-        DO WHILE L < TA;
-        CALL SETMEM(0); LA = LA+1;
-        END;
+    /* A lower final record must not truncate or overwrite earlier data. */
+    DO WHILE L <> 0 AND L <= FA;
+        CALL FLUSH;
+    END;
     /* PRINT FINAL STATISTICS */
     CALL PRINT(.('FIRST ADDRESS $')); CALL PRINTADDR(SA);
     CALL PRINT(.('LAST  ADDRESS $')); CALL PRINTADDR(FA);
@@ -330,9 +343,14 @@ RELOC: PROCEDURE;
  /* ARRIVE HERE FROM THE SYSTEM MONITOR, READY TO READ THE HEX TAPE */
 
  /* SET UP STACKPOINTER IN THE LOCAL AREA */
-DECLARE STACK(16) ADDRESS;
+DECLARE STACK(24) ADDRESS, I BYTE;
 SP = STACKPOINTER; STACKPOINTER = .STACK(LENGTH(STACK));
 LA = TPA;
+PENDING = FALSE;
+IF FCB(1) = ' ' THEN CALL PERROR(.('INVALID FILE NAME$'));
+DO I = 1 TO 11;
+    IF FCB(I) = WHAT THEN CALL PERROR(.('INVALID FILE NAME$'));
+END;
 
 SBP = LENGTH(SBUFF);
    /* SET UP THE SOURCE FILE */
@@ -343,16 +361,27 @@ SBP = LENGTH(SBUFF);
 
     CALL MOVE(.('COM'),FCBA+9,3);
 
- /* REMOVE ANY EXISTING FILE BY THIS NAME */
- CALL DELETE(FCBA);
- /* THEN OPEN A NEW FILE */
- CALL MAKE(FCBA); CALL OPEN(FCBA);
- IF DCNT = 255 THEN CALL PERROR(.('NO MORE DIRECTORY SPACE$')); ELSE
-        DO; CALL RELOC;
-        CALL CLOSE(FCBA);
-        IF DCNT = 255 THEN CALL PERROR(.('CANNOT CLOSE FILE$'));
-        END;
- CALL CRLF;
+    /* Build NAME.$CM on the output drive. Never claim an existing file. */
+    CALL SEARCH(FCBA);
+    IF DCNT <> 255 THEN
+        IF (BUFFER(SHL(DCNT,5)+9) AND 80H) <> 0 THEN
+            CALL PERROR(.('READ ONLY$'));
+    CALL MOVE(FCBA,.SCRATCH,33);
+    CALL MOVE(.('$CM'),.SCRATCH(9),3);
+    CALL SEARCH(.SCRATCH);
+    IF DCNT <> 255 THEN CALL PERROR(.('TEMP FILE EXISTS$'));
+    CALL MAKE(.SCRATCH);
+    IF DCNT = 255 THEN CALL PERROR(.('NO MORE DIRECTORY SPACE$'));
+    PENDING = TRUE;
+    CALL RELOC;
+    CALL CLOSE(.SCRATCH);
+    IF DCNT = 255 THEN CALL PERROR(.('CANNOT CLOSE FILE$'));
+    CALL MOVE(FCBA,.SCRATCH(16),12);
+    CALL DELETE(FCBA);
+    CALL RENAME(.SCRATCH);
+    IF DCNT = 255 THEN CALL PERROR(.('CANNOT RENAME FILE$'));
+    PENDING = FALSE;
+    CALL CRLF;
 
 CALL BOOT;
 END LOADCOM;

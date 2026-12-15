@@ -60,6 +60,12 @@ declare waitfn byte;
 declare (message, anchor, cliplen, arena, first, last) address;
 declare marking byte;
 
+/* Logical offsets survive gap movement. A repaint records the visible row
+ * starts and the first offset below the window, or FFFFh at end of file. */
+declare visible(24) address, (shownmsg, oldsize, prevpos) address;
+declare (cx, cy, motion, continuation, hidden, showndirty) byte;
+declare stale literally '0fffeh'; /* outside the text arena, distinct from EOF */
+
 /*
  * Search state. pat holds the last accepted pattern, typed the one being
  * entered. exactcase toggles with Ctrl-S inside the Find prompt.
@@ -95,6 +101,17 @@ atpos: procedure(y, x);
     call put(y + 32);
     call put(x + 32);
 end atpos;
+
+/* The cursor stays visible during input and layout. Hide it only for paint. */
+hide: procedure;
+    if not hidden then call esc('n');
+    hidden = 1;
+end hide;
+
+show: procedure;
+    if hidden then call esc('m');
+    hidden = 0;
+end show;
 
 /* Output a dollar-terminated message through direct console I/O. */
 print: procedure(p);
@@ -236,32 +253,58 @@ rowcolumn: procedure(p, target) byte;
     return x;
 end rowcolumn;
 
-draw: procedure;
-    declare (p, caret) address, (cy, y, count, n) byte;
-    /* Hide the cursor until all display rows and the status line are drawn. */
-    call esc('n');
-    caret = rowstart(lo);
-    if top >= caret then top = caret;
-    else do;
-        top = rowstart(top);
-        p = top;
-        count = 0;
-        do while p < caret;
-            p = nextrow(p, 0);
-            if count = textrows - 1 then top = nextrow(top, 0);
-            else count = count + 1;
+/* Invalidate rows touching the old range, including the insertion point.
+ * Offsets in the untouched suffix move with the change in document length. */
+damage: procedure(a, b);
+    declare (a, b, delta, p) address, y byte;
+    delta = length - oldsize;
+    do y = 0 to textrows;
+        p = visible(y);
+        if p <> 0ffffh then do;
+            if p > b then visible(y) = p + delta;
+            else if y = textrows then visible(y) = stale;
+            else if visible(y + 1) > a then visible(y) = stale;
         end;
     end;
+end damage;
 
-    p = top;
-    cy = 0;
-    do y = 0 to textrows - 1;
-        call atpos(y, 0);
-        if p = caret then cy = y;
-        if p = 0ffffh then call esc('K');
-        else p = nextrow(p, 1);
+/* Keep the status line fixed. Delete the outgoing row first, then insert
+ * the blank row. Shift the cached offsets in the same direction. */
+shiftrows: procedure(fromrow, torow);
+    declare (fromrow, torow, y) byte;
+    call hide;
+    call atpos(fromrow, 0);
+    call esc('M');
+    call atpos(torow, 0);
+    call esc('L');
+    y = fromrow;
+    do while y < torow;
+        visible(y) = visible(y + 1);
+        y = y + 1;
     end;
+    do while y > torow;
+        visible(y) = visible(y - 1);
+        y = y - 1;
+    end;
+    visible(torow) = stale;
+    visible(textrows) = stale;
+end shiftrows;
 
+status: procedure;
+    declare (n, y) byte;
+    if shownmsg = message then do;
+        if showndirty <> dirty then do;
+            call hide;
+            call atpos(textrows, 19);
+            if dirty then call put('*');
+            else call put(' ');
+            showndirty = dirty;
+        end;
+        return;
+    end;
+    call hide;
+    shownmsg = message;
+    showndirty = dirty;
     /* The editor owns 23 text rows and one status row. */
     call atpos(textrows, 0);
     /* The name field is padded to 12 columns (A1234567.123) and the modified
@@ -293,8 +336,133 @@ draw: procedure;
     call print(.('  $'));
     call print(message);
     call esc('K');
-    call atpos(cy, rowcolumn(caret, lo));
-    call esc('m');
+end status;
+
+/* Reuse the next offset only when the row and its boundary survived.
+ * A cursor at column 80 can introduce a continuation before LF or EOF. */
+advance: procedure(y, p) address;
+    declare y byte, (p, n) address;
+    n = visible(y + 1);
+    if p = visible(y) and n <> stale and n > p then
+        if lo < p or lo >= n then return n;
+    return nextrow(p, 0);
+end advance;
+
+/* An ordinary append or backspace at the end of a line changes no other
+ * cells. Keep the hardware cursor visible and adjust the suffix offsets. */
+echoend: procedure byte;
+    declare (y, c) byte, delta address;
+    if lo < length then
+        if ch(lo) <> 10 then return 0;
+    delta = length - oldsize;
+    if delta = 1 and key >= 32 and key < 127 and cx < 79 then do;
+        call put(key);
+        cx = cx + 1;
+    end;
+    else if delta = 0ffffh and (key = 8 or key = 127) and cx > 0 then do;
+        /* Removing the last byte of a wrapped row leaves a temporary
+         * cursor row. Let draw track it until the cursor moves away. */
+        if lo = visible(cy) and lo <> 0 then
+            if ch(lo - 1) <> 10 then return 0;
+        cx = rowcolumn(visible(cy), lo);
+        call atpos(cy, cx);
+        call esc('K');
+    end;
+    else return 0;
+    do y = cy + 1 to textrows;
+        if visible(y) = 0ffffh then return 1;
+        visible(y) = visible(y) + delta;
+    end;
+    return 1;
+end echoend;
+
+draw: procedure;
+    declare (p, caret, a, b) address, (y, shifted, x) byte;
+    /* first and last still describe the previously painted selection. */
+    a = first;
+    b = last;
+    call bounds;
+    if motion and not marking and not continuation and lo >= top and lo < visible(textrows) then do;
+        y = textrows - 1;
+        do while visible(y) > lo;
+            y = y - 1;
+        end;
+        x = rowcolumn(visible(y), lo);
+        if x < 80 then do;
+            cy = y;
+            cx = x;
+            call atpos(cy, cx);
+            return;
+        end;
+    end;
+
+    if showndirty and a = b and not continuation and oldsize <> length then
+        if echoend then return;
+
+    if motion and marking then do;
+        if lo < prevpos then call damage(lo, prevpos);
+        else call damage(prevpos, lo);
+    end;
+    else if oldsize <> length or a <> b or first <> last then do;
+        if first < a then a = first;
+        if marking and last > b then b = last;
+        call damage(a, b);
+    end;
+
+    /* Leaving a full line's temporary continuation can shift later rows. */
+    if continuation then visible(cy) = stale;
+    caret = rowstart(lo);
+    if top >= caret then top = caret;
+    else do;
+        top = rowstart(top);
+        p = top;
+        y = 0;
+        do while p < caret;
+            if y < textrows then do;
+                p = advance(y, p);
+                y = y + 1;
+            end;
+            else p = nextrow(p, 0);
+            if y = textrows then top = nextrow(top, 0);
+        end;
+    end;
+
+    p = top;
+    cy, shifted = 0;
+    do y = 0 to textrows - 1;
+        if p = caret then cy = y;
+        /* A one-row scroll or a split/join can preserve the entire suffix. */
+        if not shifted and y < textrows - 1 and p <> 0ffffh and p <> visible(y) then do;
+            if p = visible(y + 1) then do;
+                call shiftrows(y, textrows - 1);
+                shifted = 1;
+            end;
+            else if p < visible(y) and visible(y) < stale then
+                if nextrow(p, 0) = visible(y) then do;
+                    call shiftrows(textrows - 1, y);
+                    shifted = 1;
+                end;
+        end;
+        if p <> visible(y) then do;
+            visible(y) = p;
+            call hide;
+            call atpos(y, 0);
+            if p = 0ffffh then call esc('K');
+            else p = nextrow(p, 1);
+        end;
+        else if p <> 0ffffh then p = advance(y, p);
+    end;
+    visible(textrows) = p;
+    continuation = 0;
+    if caret = lo and lo > 0 then
+        if ch(lo - 1) <> 10 then do;
+            if lo = length then continuation = 1;
+            else continuation = ch(lo) = 10;
+        end;
+    cx = rowcolumn(caret, lo);
+    call status;
+    call atpos(cy, cx);
+    call show;
 end draw;
 
 namecopy: procedure(p);
@@ -662,8 +830,20 @@ end replace;
  */
 vertical: procedure(d, rows);
     declare (d, rows, x, goal, w, c) byte, (p, n, prev) address;
-    p = rowstart(lo);
-    goal = rowcolumn(p, lo);
+    p = visible(cy);
+    goal = cx;
+    /* The displayed neighbours already account for wrapping and tabs. */
+    if rows = 1 then do;
+        if d then do;
+            n = visible(cy + 1);
+            if n <> 0ffffh then p = n;
+            go to place;
+        end;
+        if cy > 0 then do;
+            p = visible(cy - 1);
+            go to place;
+        end;
+    end;
     do while rows > 0;
         if d then do;
             n = nextrow(p, 0);
@@ -729,18 +909,22 @@ end matchat;
 prompt: procedure byte;
     declare (c, k, n) byte;
     n = 0;
+    shownmsg = 0;
+    /* Only a case change alters the prompt prefix. Echo edits in place. */
+repaint:
+    call hide;
+    call atpos(textrows, 0);
+    call print(.('Find $'));
+    if exactcase then call print(.('(exact case): $'));
+    else call print(.('(any case): $'));
+    k = 0;
+    do while k < n;
+        call put(typed(k));
+        k = k + 1;
+    end;
+    call esc('K');
+    call show;
     do while 1;
-        call atpos(textrows, 0);
-        call print(.('Find $'));
-        if exactcase then call print(.('(exact case): $'));
-        else call print(.('(any case): $'));
-        k = 0;
-        do while k < n;
-            call put(typed(k));
-            k = k + 1;
-        end;
-        call esc('K');
-        call esc('m');
         c = get;
         if c = 13 then do;
             if n <> 0 then do;
@@ -750,14 +934,22 @@ prompt: procedure byte;
             return 1;
         end;
         else if c = 7 or c = 17 then return 0;
-        else if c = 19 then exactcase = exactcase xor 1;
+        else if c = 19 then do;
+            exactcase = exactcase xor 1;
+            go to repaint;
+        end;
         else if c = 8 or c = 127 then do;
-            if n > 0 then n = n - 1;
+            if n > 0 then do;
+                n = n - 1;
+                call esc('D');
+                call esc('K');
+            end;
         end;
         else if c = 27 then c = get;
         else if c >= 32 and c < 127 and n < 40 then do;
             typed(n) = c;
             n = n + 1;
+            call put(c);
         end;
     end;
 end prompt;
@@ -857,20 +1049,24 @@ pstart:
     patlen = 0;
     exactcase = 0;
     message = .('Ctrl-S save  Ctrl-Q quit  Ctrl-B select  Ctrl-F find$');
-    call esc('n');
-    call esc('E');
-
-    /* Resolve the selection, redraw, then dispatch the next raw key. */
+    motion, hidden, showndirty, continuation = 0;
+    shownmsg, first, last = 0;
+    oldsize = length;
+    do i = 0 to textrows;
+        visible(i) = stale;
+    end;
     do while 1;
-        call bounds;
         call draw;
         key = get;
+        oldsize = length;
+        prevpos = lo;
+        motion = key = 27 or key = 26 or key = 10;
         if key <> 17 then quitting = 0;
         if key = 17 then do;
             if not dirty or quitting then do;
-                call esc('n');
+                call hide;
                 call esc('E');
-                call esc('m');
+                call show;
                 go to finish;
             end;
             quitting = 1;

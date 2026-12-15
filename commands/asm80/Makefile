@@ -23,8 +23,8 @@ asm80.com: $(addsuffix .hex,$(MODULES))
 	cp as6main.bin $@
 
 check: all
-# Unix distribution with DRI patch 02.
-	@echo "d98f746459e94095104c3225280717a21c19f3af31c2b79bfdea21a4244da268  $(TOOLS)" | shasum -a 256 -c -
+# DRI patch 02, filename validation and deferred HEX replacement.
+	@echo "d5b79d25ded5e35347aaef6923d13582a1efc36c76d10619f034071bdb3d4fd2  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref $(addsuffix .bin,$(MODULES))

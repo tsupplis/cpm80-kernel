@@ -29,9 +29,9 @@
 ;
 ; Handoff. go restores INT 1Eh after a floppy load, sets DS/ES from the
 ; CMD descriptors and passes the loader's DL through, then jumps to
-; entryseg:2500h in x86 mode. The CP/M-80 kernel owns the later V20
-; transition. SS:SP still belongs to the selector and the target
-; establishes its own stack.
+; offset zero for CCP/M-86 or 2500h for CP/M-80 and CP/M-86. Only the
+; CP/M-80 kernel performs the V20 transition. The target establishes its
+; own stack before reusing the selector.
 
 dirbuf	equ	0900h
 trkbuf	equ	2900h
@@ -129,7 +129,10 @@ boot80:
 	mov	nameptr,offset name80
 	mov	msgptr,offset msg80
 selected:
-	mov	entry,2500h
+	cmp	nameptr,offset namec86
+	jne	loadsys
+	mov	entry,0		; Concurrent CP/M starts at the CODE base
+loadsys:
 	test	bootdl,80h
 	jz	fdload
 	jmp	hdload
@@ -473,8 +476,10 @@ gethdr:	mov	bx,blkaddr
 	mov	ax,3[bx]
 	cmp	ax,51h
 	jb	badcmd
-	mov	dx,1[bx]
-	cmp	dx,250h
+	mov	dx,entry	; CODE must contain the selected entry point
+	mov	cl,4
+	shr	dx,cl
+	cmp	1[bx],dx
 	jbe	badcmd
 	; Sum file-backed lengths of the CMD group descriptors. Validate the
 	; entire contiguous destination against the relocated selector once.
@@ -629,7 +634,7 @@ putc:	mov	bh,0
 blkpar	dw	0			; and in paragraphs
 blksec	dw	0			; and in sectors
 spt	dw	8			; sectors per track
-entry	dw	0			; far pointer to start the program at
+entry	dw	2500h			; CP/M entry offset, followed by segment
 entryseg	dw	0
 resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
 name86p	dw	offset namec86		; CP/M-86 system found, CCPM86 first

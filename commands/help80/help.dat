@@ -545,7 +545,7 @@
 
               DESTINATION              SOURCE
 
-    PIP d:{Gn} | filespec{[Gn]} = filespec{[o]},... | d:{[o]}
+    PIP d: | filespec = filespec{[o]},... | d:{[o]}
 
   Explanation:
 
@@ -555,8 +555,8 @@
   destination. The  second filespec is the source.  Use two or more
   source filespecs separated by commas to combine two or more files
   into  one file.  [o] is any combination of the available options.
-  The [Gn] option in the destination filespec  tells  PIP  to  copy
-  your file to that user number.
+  Put [Gn] on the source to read from user n. PIP always writes to
+  the current user area. Select the destination user with USER first.
 
   PIP with no command tail displays an *  prompt  and  awaits  your
   series  of  commands,  entered  and processed one line at a time.
@@ -570,7 +570,7 @@
        A>PIP b:draft.txt = a:
 
        B>PIP myfile.dat=A:[G9]
-       A>PIP B:[G3]=myfile.dat
+       A>PIP B:=myfile.dat[G3]
 
   COPY A FILE AND RENAME IT
 
@@ -584,7 +584,7 @@
        B>PIP b:=c:.*.*
        C>PIP b:=*.txt[g5]
        C>PIP a:=*.com[wr]
-       B>PIP a:[g3]=c:*.*
+       B>PIP a:=c:*.*[g3]
 
   COMBINE MULTIPLE FILES
 
@@ -592,7 +592,9 @@
 
   COPY, RENAME AND PLACE IN USER 1
 
-       A>pip newdraft.txt[g1]=oldraft.txt
+       A>USER 1
+       A>PIP newdraft.txt=oldraft.txt[G0]
+       A>USER 0
 
   COPY, RENAME AND GET FROM USER 1
 
@@ -614,7 +616,7 @@
   Dn   Delete any characters past column n.
   E    Echo transfer to console.
   F    Filter form-feeds from source data.
-  Gn   Get from or go to user n.
+  Gn   Read the source from user n. Write to the current user.
   H    Test for valid Hex format.
   I    Ignore :00 Hex data records and test for valid Hex format.
   L    Translate upper case to lower case.

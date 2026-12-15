@@ -240,8 +240,8 @@ fillrbuff: procedure;
                        end;
                    end; else /* not a '$' */
                 if b = '^' then /* control character */
-                    do; /* must be ^a ... ^z */
-                    if (b:=getsource - 'a') > 25 then
+                    do; /* getsource folds ^a ... ^z to ^A ... ^Z */
+                    if (b:=getsource - 'A') > 25 then
                         call error(.('Invalid Control Character$'));
                     else
                          call putrbuff(b+1);
@@ -250,9 +250,11 @@ fillrbuff: procedure;
                 end;
             end; /* of line or input file - compute length */
         reading = b = cr;
-        call putrbuff(rlen); /* store length */
+        /* Zero length is the stop marker at rbuff(0). */
+        if rlen <> 0 then call putrbuff(rlen);
         end;
-    /* entire file has been read and processed */
+    /* getrbuff decrements before reading, even when EOF follows text. */
+    rbp = rbp + 1;
     end fillrbuff;
 
 makefile: procedure;

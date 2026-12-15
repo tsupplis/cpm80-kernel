@@ -32,7 +32,7 @@ xsub.com: xsub1.spr xsub0.hex
 
 check: all
 # SHA-256 of the queue-drive-aware build
-	@echo "cc3ec227817367b63019943ff18a2ad4525a09049c7413e6c54884e51db1dcda  $(TOOLS)" | shasum -a 256 -c -
+	@echo "96a4a026b4548800b7f4cd9b2e06d3bdc583a94bf95a1ebecb5b1c321695bb21  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in

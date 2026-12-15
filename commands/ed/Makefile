@@ -52,11 +52,12 @@ ed.mod: ed.obj mcd80p.obj
 ed.com: ed.hex ed20pat.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) ed
 	mv ed.com ed.bin
+	@echo "c06701728c173fbef7c4e657342abf905b96e7f58d5db0357ac85228576f6991  ed.bin" | shasum -a 256 -c -
 	$(HEXPAT) ed.bin $@ < ed20pat.hex
 
 check: all
-# SHA-256 of ed.com in cpm22bin_unix.zip
-	@echo "74b91533cf72c7d6bd49d43278ffb318ae834afda93ebb75d31f3fe3b0e1aa27  $(TOOLS)" | shasum -a 256 -c -
+# ED with reserved-name and wildcard checks.
+	@echo "8a9888fddb5510dd83e67cc1e20f34f310a8d7524ca7a4739bac4966136b2721  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst ed.bin

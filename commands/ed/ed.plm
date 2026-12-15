@@ -1134,6 +1134,21 @@ EDCOMMAND: /* PAST LXI SP,STACK */
     /* NO TRANSLATE, WITH LINE NUMBERS */
     UPPER, PRINTSUPPRESS = FALSE;
     LINESET = TRUE;
+    /* SETUP deletes matching BAK and $$$ files before editing. */
+    DO;
+        DECLARE I BYTE;
+        DECLARE AMBIG BYTE;
+        AMBIG = FALSE;
+        DO I = 1 TO 11;
+            IF FCB(I) = WHAT THEN AMBIG = TRUE;
+        END;
+        IF AMBIG OR (FCB(9) = 'B' AND FCB(10) = 'A' AND FCB(11) = 'K') OR
+           (FCB(9) = '$' AND FCB(10) = '$' AND FCB(11) = '$') THEN
+            DO;
+                CALL PRINT(.('INVALID FILE NAME$'));
+                CALL BOOT;
+            END;
+    END;
     /* GET SOURCE AND DESTINATION DISKS */
     IF (FCB(1) = ' ') OR (FCB(17) <> ' ') THEN CALL FERR;
     IF (SDISK := FCB(0)) = 0 THEN SDISK = CSELECT; ELSE

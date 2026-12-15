@@ -389,7 +389,8 @@ userstatus: procedure;
 drivestatus: procedure;
     declare
         rpb address,
-        rpd address;
+        kb address,
+        units byte;
     pv: procedure(v);
         declare v address;
         call crlf;
@@ -403,11 +404,20 @@ drivestatus: procedure;
     call printchar(':');
     call printx(.(' Drive Characteristics',0));
     rpb = shl(double(1),blkshf); /* records/block=2**blkshf */
-    if (rpd := (maxall+1) * rpb) = 0 and (rpb <> 0) then
-        call print(.('65536: ',0)); else
-        call pv(rpd);
+    /* A large disk fits in 16 bits in KiB but not in 128-byte records.
+       Split off the units digit before multiplying by eight. */
+    kb = count(false);
+    if kb < 8192 then call pv(kb * 8); else
+        do;
+        units = (kb mod 10) * 8;
+        call crlf;
+        call pdecimal((kb / 10) * 8 + units / 10,10000);
+        call printchar('0' + units mod 10);
+        call printchar(':');
+        call printb;
+        end;
         call printx(.('128 Byte Record Capacity',0));
-    call pv(count(false));
+    call pv(kb);
         call printx(.('Kilobyte Drive  Capacity',0));
     call pv(dirmax+1);
         call printx(.('32  Byte Directory Entries',0));

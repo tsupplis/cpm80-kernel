@@ -1,7 +1,5 @@
 .PHONY: all check clean kernel commands
 all: media
-# DFORM embeds the two boot stages produced by the kernel build.
-commands: kernel
 kernel commands:
 	$(MAKE) -C $@ all
 check: all
@@ -18,9 +16,11 @@ OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
 
 .PHONY: media images dist test test-320 test-720 test-1440
-media: commands
+media: kernel commands
 	$(MAKE) -C kernel cpmboot.sys
 	$(MAKE) -C media
+	@dd if=media/cpm80-320.img bs=4096 count=1 2>/dev/null | cmp - commands/dform/boottrk.dat || \
+	    { echo "DFORM boot track differs. See BUILD.md."; exit 1; }
 
 images: media
 	$(MAKE) $(OS_IMGS) $(DEV_IMGS)

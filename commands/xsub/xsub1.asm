@@ -133,10 +133,10 @@ rnbuff:
 	mvi	c,rbuff
 	jz	restor	;no sub file 
 ;
-	push	d
 	lda	subrc	;length of file
-	ora	a	;zero?
-	jz	rbdos	;skip if so
+	ora	a
+	jz	rbdos	;empty queue: return directly to the caller after keyboard input
+	push	d	;save the caller buffer only for a queued read
 	dcr	a	;length - 1
 	sta	subcr	;next to read
 	mvi	c,dreadf

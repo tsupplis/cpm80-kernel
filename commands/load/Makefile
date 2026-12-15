@@ -45,6 +45,7 @@ load.mod: load.obj mcd80.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 check: all
+	@echo "d0c1ba0a7aaff74466fc828be8d488f93dbb398372b9a7988f81094a4f36bb84  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

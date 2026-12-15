@@ -1,6 +1,6 @@
-"""Each kernel source must build with only its public interfaces.
+"""Build kernel sources and DFORM with only their declared inputs.
 
-Run after make -C kernel check cpmboot.sys. Compare emitted files with the
+Run after make and make -C kernel check cpmboot.sys. Compare emitted files with the
 integrated build so a missing input cannot silently produce a different unit.
 """
 from pathlib import Path
@@ -42,6 +42,23 @@ def check(target, inputs):
     print(f'PASS isolated {target}', flush=True)
 
 
+def check_dform():
+    source = ROOT / 'commands/dform'
+    with tempfile.TemporaryDirectory() as work:
+        unit = Path(work) / 'commands/dform'
+        unit.mkdir(parents=True)
+        for name in ('Makefile', 'dform.asm', 'boottrk.dat'):
+            shutil.copyfile(source / name, unit / name)
+        dev = Path(work) / 'dev'
+        dev.mkdir()
+        shutil.copyfile(ROOT / 'dev/mac80.com', dev / 'mac80.com')
+        subprocess.run(['make', 'check'], cwd=unit, timeout=30, check=True)
+        if (unit / 'dform.com').read_bytes() != (source / 'dform.com').read_bytes():
+            raise AssertionError('DFORM differs in isolation')
+    print('PASS isolated dform.com', flush=True)
+
+
 if __name__ == '__main__':
     for target, inputs in UNITS.items():
         check(target, inputs)
+    check_dform()
