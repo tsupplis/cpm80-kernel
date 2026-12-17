@@ -1,4 +1,4 @@
-"""Build kernel sources and DFORM with only their declared inputs.
+"""Build kernel sources, DFORM and HDMAINT with only their declared inputs.
 
 Run after make and make -C kernel check cpmboot.sys. Compare emitted files with the
 integrated build so a missing input cannot silently produce a different unit.
@@ -59,7 +59,21 @@ def check_dform():
     print('PASS isolated dform.com', flush=True)
 
 
+def check_hdmaint():
+    source = ROOT / 'commands/hdmaint'
+    with tempfile.TemporaryDirectory() as work:
+        unit = Path(work)
+        for name in ('Makefile', 'hdmain.plm', 'part.plm', 'volume.plm', 'hdio.asm',
+                     'mbr.a86', 'btlarge.a86', 'ldlarge.a86', 'bootchk.py'):
+            shutil.copyfile(source / name, unit / name)
+        subprocess.run(['make', 'check'], cwd=unit, timeout=60, check=True)
+        if (unit / 'hdmaint.com').read_bytes() != (source / 'hdmaint.com').read_bytes():
+            raise AssertionError('HDMAINT differs in isolation')
+    print('PASS isolated hdmaint.com', flush=True)
+
+
 if __name__ == '__main__':
     for target, inputs in UNITS.items():
         check(target, inputs)
     check_dform()
+    check_hdmaint()

@@ -37,8 +37,9 @@ make check
 Run the module checks from the repository root in a terminal. Each isolated
 kernel build gets one source file, its declared interfaces and the kernel Makefile.
 DFORM gets its own sources and boot track in a checkout without a kernel directory.
-The 8080 builds also get the project's MAC assembler. The tests compare the
-resulting files byte for byte with the integrated build.
+The 8080 builds also get the project's MAC assembler. HDMAINT builds its own MBR,
+partition boot and loader from the sources in its command directory. The tests
+compare the resulting files byte for byte with the integrated build.
 
 ```sh
 make
@@ -62,12 +63,31 @@ python3 tests/go80.py
 python3 tests/go86.py
 python3 tests/cpmboot.py --media
 python3 tests/cpmboot.py --dform
+python3 tests/hdmaint.py
 python3 commands/runz80/test/runz80.py
 ```
 
 The boot tests use `media/ref/cpm.sys` and `media/ref/ccpm.sys`. CCP/M-86
 tests use 640 KiB of RAM. Use `--cpm86` to try another CP/M-86 image.
-The optional hard-disk test also takes a CP/M-86 pip.cmd and a DR hard-disk image.
+The [HDMAINT test](tests/hdmaint.py) boots the OS floppy, initializes
+disposable disks and cold-boots them at 640 KiB. It covers both physical
+units, all three allocation sizes, a foreign partition above the 16-bit
+sector boundary, cancellation, invalid media and both selector choices.
+It also cold-boots a cylinder-zero volume after a boot refresh and tests
+adjacent foreign partitions against a one-sector overlap.
+The tests compare disk bytes across boot refresh, MBR renewal, manual
+relocation and rejected operations. A disposable diagnostic build routes
+VOLUME calls through `tests/hdfail.asm` to simulate failed writes. It
+cold-boots a remapped directory after a data zone and spare fail. It also
+checks recovery after loader, MBR bootstrap, activation and label writes. Only the
+unused spare may change after a failed label update. The shipped command
+has no fault injection.
+
+Validation and SELDSK must also agree on checksum-correct malformed labels.
+HDCHECK selects C once, validates D, and repeats both probes with damaged
+disk labels while continuing to read C without reselecting it.
+
+The separate optional hard-disk interchange test takes a CP/M-86 pip.cmd and a DR hard-disk image.
 The image must be bootable (created by HDMAINT). When its volume is larger than
 8 MiB, the test also boots CP/M-80 from it and copies a file above 8 MiB.
 

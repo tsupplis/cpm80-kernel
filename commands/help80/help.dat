@@ -471,6 +471,29 @@
   GO86 requests a warm restart, skipping the menu once.  It selects
   CPM86.SYS even when CCPM86.SYS is present.
 
+  ///1HDMAINT
+
+  Start from a CP/M-80 floppy and run HDMAINT. Select hard disk 1 or 2.
+  Check the listed cylinders before typing YES. Back up the disk first.
+
+  Use a number and Return, or the corresponding function key. Esc exits
+  a menu. 9 selects another disk. Writes require a floppy boot.
+
+  On a disk without CP/M, 1 creates a partition, 2 adds a destructive
+  surface test with bad-zone replacement and 3 chooses a start cylinder.
+
+  On an existing volume, 1 verifies, 2 activates CP/M, 3 deletes its
+  entry and 8 changes the active primary slot. 7 shows the zone map.
+  6 copies a readable 2 KiB zone to a spare. Back up important files.
+
+  4 updates partition boot code and the loader, keeping files,
+  setup, label and MBR. 5 replaces MBR code including a custom boot
+  manager. Neither option copies CPM.SYS. Keep a recovery floppy.
+
+  With two floppies, install CP/M-80 on the first new hard disk with
+  PIP C:CPM.SYS=A:CPM.SYS in user 0. Remove the floppy and reboot.
+  Hard disk boot requires enough RAM for the PC loader at 3000:0000.
+
   ///1HELP80
 
   Syntax:

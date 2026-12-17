@@ -108,7 +108,7 @@ printed: ret
 ; Function numbers follow the CP/M BIOS jump table where applicable:
 ; 1 restore CCP, 2/3/4 console status/input/output, 10/11/12 set track,
 ; sector and guest DMA offset, 13/14 read/write one 128-byte record.
-; DFORM operations 40h/42h/43h/45h are specified at floppy below.
+; DFORM operations 40h/42h/43h/45h are specified at maintenance below.
 ; DS is the guest segment on entry. The handler sets DS=CS for its own
 ; state. AL carries the result; preserve guest BC/CX, DE/DX and HL/BX.
 trap:	sti
@@ -224,6 +224,8 @@ linecall:
 	mov	es,bank
 	jmp	editline	; ES:DX line, ES:BX console state, CL prompt mode
 checkdisk:
+	cmp	al,3ah
+	je	menukey
 	cmp	al,40h
 	jae	formatcall
 	cmp	al,13
@@ -233,7 +235,37 @@ checkdisk:
 	mov	al,1		; unknown calls must not perform disk I/O
 	ret
 formatcall:
-	jmp	floppy
+	jmp	maintenance
+
+; DF32 3Ah. Consume only Esc and F1..F10 before PFK expansion.
+; Return 1 for normal input (including older BIOS fallback), 0 when
+; idle, 1Bh for Esc or the function key scan code 3Bh..44h.
+menukey:
+	mov	ah,1
+	int	16h
+	jz	menuempty
+	cmp	al,1bh
+	je	menutake
+	or	al,al
+	jnz	menuline
+	cmp	ah,3bh
+	jb	menuline
+	cmp	ah,44h
+	ja	menuline
+menutake:
+	xor	ah,ah
+	int	16h
+	or	al,al
+	jnz	menudone
+	mov	al,ah
+menudone:
+	ret
+menuline:
+	mov	al,1
+	ret
+menuempty:
+	xor	al,al
+	ret
 
 ; Synchronous 128-byte transfers. Read-modify-write the physical sector
 ; so the other three records survive. No dirty sectors across warm boot.
@@ -552,20 +584,15 @@ fdabsent:
 ; 42h reads one sector, 43h writes one boot-track sector, 45h formats a head.
 ; CH/CL = cylinder/one-based sector, DH/DL = head/floppy, BX = guest buffer.
 ; Return zero or a ROM disk status in AL. All DMA uses the resident buffer.
-floppy:
+maintenance:
 	cmp	al,40h
-	jnz	fdcheck
-drivecount:
-	int	11h
-	test	al,1
-	jz	fdnone
-	mov	cl,6
-	shr	al,cl
-	and	al,3
-	inc	al
-	ret
-fdnone:	xor	al,al
-	ret
+	je	physical
+	cmp	al,70h
+	jb	fdcheck
+physical:
+	mov	es,bank
+	mov	ah,bootdisk
+	jmp	hdraw
 ; Restrict operations at the BIOS boundary as well as in DFORM's parser.
 ; Only floppy numbers 0 and 1 are legal. DFORM needs raw writes solely
 ; to install track zero; all other tracks get their E5 fill from FORMAT.
@@ -722,15 +749,18 @@ request	db	0
 action	db	0
 retries	db	0
 zhalt	db	'Z80 halted.',0dh,0ah,0
-nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
-resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
-nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
 rectrk	dw	32
 cyls	dw	40
 trklimit dw	80
 fdtypes	dw	0,0,0,0
 rundpt	rb	11
-buffer	rb	512
+; These diagnostics are reachable only before the guest starts.
+; Reuse their space for sector I/O after successful cold start.
+buffer	db	0
+nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
+resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
+nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
+	rb	512-(offset $-offset buffer)
 ; GEND(E)F tables are copied byte for byte from the EXP project. Bind
 ; their three origins consecutively in this kernel's native data area.
 FD160	equ	offset $

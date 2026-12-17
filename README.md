@@ -10,7 +10,7 @@ Releases include ready-to-boot disk images. The distribution builds from source.
 - Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
 - For Turbo Pascal, type `RUNZ80 TURBO`. The launcher is `RUNZ80.COM` on CP/M-80 and `RUNZ80.CMD` on CP/M-816. Use `.ZPM` to distinguish Z80 programs from 8080 programs with the same name.
 - The CCP supports command-line editing, recall and command lookup in user 0. EDIX provides full-screen text editing.
-- CP/M-80 can read and write CP/M-86 disks and format floppies. Hard disk maintenance still requires CP/M-86. A CP/M-80 utility is planned.
+- CP/M-80 can read and write CP/M-86 disks and format floppies. HDMAINT prepares bootable hard disks directly from CP/M-80.
 - Releases include ready-to-boot images in `disks.zip` and fixes from a detailed code review.
 
 [Build from source and run regression tests](BUILD.md) · [CP/M 2.2 patch notes](patches.md)
@@ -138,6 +138,7 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 | [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
 | `GO80` | Warm restart from single-user CP/M-86 into CP/M-80. `[Q]` skips the M: warning. |
 | `GO86` | Warm restart from CP/M-80 into single-user CP/M-86. |
+| [`HDMAINT`](commands/hdmaint/README.md) | Manage CP/M hard disk partitions, refresh boot code and relocate bad zones |
 | `HELP80 [topic]` | Command help. Keep `help80.hlp` on the current drive. |
 | `HEXCOM NAME`, `LOAD NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | [`MORE filename`](commands/more/more.plm) | Page through text. Q or Ctrl-C quits. |
@@ -160,9 +161,9 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 | 320 KiB floppy | A, B | `DFORM B:` |
 | 720 KiB floppy | A, B | `DFORM B: [720]` |
 | 1440 KiB floppy | A, B | `DFORM B: [1440]` |
-| Hard disk | Up to two, following the floppies | CP/M-86 `HDMAINT.CMD` (DR partition DBh, CP/M-86 label) |
+| Hard disk | Up to two, following the floppies | `HDMAINT` (DR partition DBh, CP/M-86 label) |
 
-- DFORM formats, verifies and installs the loader. Add `cpm.sys` to boot. On hard disk use `cpmboot.sys` as `cpm.sys` alongside `cpm80.sys`.
+- DFORM formats, verifies and installs the loader. Add `cpm.sys` to boot. For a standalone hard disk, boot the OS floppy and run [HDMAINT](commands/hdmaint/README.md). With two floppies, install the kernel on the first hard disk in user 0 with `PIP C:CPM.SYS=A:CPM.SYS`.
 - CP/M-80 reads and writes CP/M-86 volumes up to 31.5 MiB (8 KiB blocks). Maximum file size is 8 MiB.
 
 ## IBM PC and V20 adaptation
@@ -178,6 +179,7 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 |---------|-------------|
 | [cpm86-kernel](https://github.com/tsupplis/cpm86-kernel)     | CP/M-86 1.1 distribution rebuilt from patched and reconstituted sources |
 | [cpm80-kernel](https://github.com/tsupplis/cpm80-kernel)     | CP/M-80 2.2 distribution for v20 rebuilt from patched and reconstituted sources |
+| [mpm80-kernel](https://github.com/tsupplis/mpm80-kernel)     | MP/M-80 II 2.0 distribution for v20 rebuilt from patched and reconstituted sources |
 | [ccpm86-kernel](https://github.com/tsupplis/ccpm86-kernel)         | CCP/M-86 3.1 distribution rebuilt from patched and reconstituted sources |
 | [cdos41-kernel](https://github.com/tsupplis/cdos41-kernel)         | Concurrent DOS 4.1 distribution rebuilt from patched and reconstituted sources |
 | [cpm86-speedstart](https://github.com/tsupplis/cpm86-speedstart)     | CP/M-86 speedstart example and reconstituted sources |

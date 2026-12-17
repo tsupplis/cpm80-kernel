@@ -1,4 +1,4 @@
-; PCVIDEO -- IBM CP/M-86 VT52 console for the native side of CP/M-80.
+; PCVIDEO -- IBM CP/M-86 VT52 console for CP/M-80 and MP/M-80.
 ; Adapted from PCBIOEXP.A86 (Digital Research). BIOS calls are synchronous;
 ; this kernel has no background status clock or CP/M-86 device-vector API.
 ; CONOUT retains parser state between characters. Screen coordinates are
@@ -6,16 +6,30 @@
 ; Public entries (pcio.lib): initialize, output CL, poll/read keyboard in AL.
 	cseg
 	include pcio.lib
+	if mpm
+	include profile.lib
+	endif
+	if 1-mpm
+dual	equ	0
+	endif
 	org	vidorg
 	jmp	initvideo
+	if 1-dual
 	jmp	VIDOUT
 	jmp	KEYSTAT
+	endif
+	if dual
+	jmp	multiout
+	jmp	multist
+	endif
 	jmp	KEYIN
+	if 1-mpm
 	jmp	linekey
 	jmp	linecheck
 	jmp	linehide
 	jmp	lineshow
 	jmp	setuser
+	endif
 BS	equ	8
 LF	equ	10
 CR	equ	13
@@ -24,7 +38,10 @@ esc	equ	27
 TRUE	equ	0ffh
 FALSE	equ	0
 ERASE_ATTR equ	7fh
-VIDOUT:	call	refreshuser
+VIDOUT:
+	if 1-mpm
+	call	refreshuser
+	endif
 	jmp	word ptr STATE
 initvideo:
 	mov	ah,0fh
@@ -37,17 +54,18 @@ initvideo:
 	call	VSETMODE1
 	jmps	bootsign
 
-; Continue at the loader's cursor, preserving the boot messages and menu.
+; Continue at the loader's cursor, preserving the boot messages.
 boottext:
 	mov	CRTMOD,al
 	mov	CRTCOL,ah
 	xor	ax,ax
-	mov	ah,5		; Both loaders use BIOS page zero.
+	mov	ah,5		; The loader uses BIOS page zero.
 	int	10h
 	call	getshape
 	call	SETCURSOR
 	call	VBOSON
 bootsign:
+	if 1-mpm
 	mov	si,offset signon
 signchar:
 	lodsb
@@ -57,9 +75,115 @@ signchar:
 	call	VIDNORM
 	jmps	signchar
 signend:
+	endif
+	if dual
+; The XT ROM queues identical words for Alt+digit and Ctrl+Alt+digit.
+; Let the ROM handle IRQ1 and tag the two console shortcuts before the
+; modifier releases arrive. Screen switching stays in the XIOS poll path.
+	pushf
+	cli
+	xor	ax,ax
+	mov	es,ax
+	mov	ax,es:word ptr .24h
+	mov	romkey,ax
+	mov	ax,es:word ptr .26h
+	mov	romseg,ax
+	mov	es:word ptr .24h,offset keyirq
+	mov	es:word ptr .26h,cs
+	popf
+; Reserve the inactive screen and its private VT52 context above the
+; floppy track buffer, after the temporary boot payload has been copied.
+shadow	equ	0800h
+	mov	ax,shadow
+	mov	es,ax
+	xor	di,di
+	mov	ax,0720h
+	mov	cx,2000
+	rep	stosw
+	mov	si,offset PFKTABLE
+	mov	cx,offset vidend-offset PFKTABLE
+	rep	movsb
+	call	backctx
+	mov	number,'1'
+	mov	CURSOR,0
+	call	statusrow
+	call	backctx
+	endif
 	ret
+
+	if dual
+; DH selects the VT52 context. Only an explicit keyboard selection
+; exchanges the visible page with the inactive console's text buffer.
+multiout:
+	cmp	dh,active
+	je	multifg
+	push	cx
+	call	backctx
+	pop	cx
+	call	VIDOUT
+	jmp	backctx
+multifg:
+	jmp	VIDOUT
+
+romkey	dw	0
+romseg	dw	0
+keyirq:
+	push	ax
+	push	bx
+	push	ds
+	mov	ax,40h
+	mov	ds,ax
+	mov	bx,word ptr .1ch	; previous BIOS keyboard buffer tail
+	pushf
+	callf	dword ptr romkey
+	cli
+	cmp	bx,word ptr .1ch
+	je	keydone		; no new entry
+	mov	al,byte ptr .17h
+	and	al,0ch		; Ctrl and Alt
+	cmp	al,0ch
+	jne	keydone
+	cmp	word ptr [bx],7800h	; top-row 1
+	je	tagkey
+	cmp	word ptr [bx],7900h	; top-row 2
+	jne	keydone
+tagkey:	mov	byte ptr [bx],0ffh
+keydone:
+	pop	ds
+	pop	bx
+	pop	ax
+	iret
+
+; Only the tagged words 78FFh and 79FFh select a console. Preserve
+; ordering with ordinary input by consuming them at the queue head.
+isswitch:
+	cmp	ax,78ffh
+	je	istag
+	cmp	ax,79ffh
+istag:	ret
+multist:
+	push	dx
+	mov	ah,1
+	int	16h
+	jz	nomove
+	call	isswitch
+	jne	nomove
+	xor	ah,ah
+	int	16h
+	sub	ah,78h
+	cmp	ah,active
+	je	nomove
+	call	exchange
+nomove:	pop	dx
+	cmp	dh,active
+	je	KEYSTAT
+	xor	al,al
+	ret
+	endif
 KEYSTAT:
+	if 1-mpm
 	call	refreshuser
+	endif
 	push	si
 	mov	si,word ptr KEYPTR	; pointer into PFK buffer
 	mov	al,[si]			; peek at next byte
@@ -83,7 +207,7 @@ KEYSTAT2:
 ; Drains the PFK expansion buffer first.  If the buffer is
 ; Empty, reads the ROM BIOS keyboard and checks whether the
 ; Scan code maps to a programmable function key string.
-
+	if 1-mpm
 ; These entries are used only during a buffered read. Report the physical
 ; cursor column and carry set when no-wrap or a partial escape needs BDOS.
 linecheck:
@@ -124,9 +248,12 @@ linekey:
 	ret
 edkeys	db	0
 edshape	dw	0
+	endif
 
 KEYIN:
+	if 1-mpm
 	call	refreshuser
+	endif
 	push	si
 
 KEYIN1:
@@ -140,11 +267,25 @@ KEYIN2:
 	ret
 
 KEYIN3:
+	if dual
+; An unassigned scan code can exhaust the queue. Return zero to XIOS
+; to poll again instead of blocking the other console in the ROM.
+	mov	ah,1
+	int	16h
+	jz	recheck
+	call	isswitch	; a skipped scan may have exposed a switch
+	jnz	keyavail
+recheck:
+	xor	al,al
+	jmps	KEYIN2
+keyavail:
+	endif
 	sub	ah,ah			; int 16h: read key
 	int	16h			; PC ROM BIOS Keyboard Service
 	and	al,7Fh			; strip high bit
 	jnz	KEYIN2			; printable ASCII: return it
 
+	if 1-mpm
 ; Translate navigation only during line editing. Other extended keys still
 ; expand through the user's PFK table. A zero translation consumes Down.
 	cmp	edkeys,0
@@ -169,6 +310,7 @@ edmiss:
 	pop	si
 	mov	ah,dl
 rawscan:
+	endif
 ; Scan code only (AL=0, AH=scan code) — check PFK table
 
 	push	cx
@@ -540,6 +682,16 @@ VSETMODE:
 ; ESC a (mode) - set video mode
 
 VSETMODE1:
+	if dual
+	; A background reset clears its own terminal. The video adapter
+	; and its mode belong to the visible console.
+	cmp	hidden,0
+	je	setadapt
+	mov	cx,CURLON
+	mov	CURCUR,cx
+	jmps	resetvt
+setadapt:
+	endif
 	mov	al,cl
 	and	al,7
 	mov	CRTMOD,al
@@ -549,6 +701,7 @@ VSETMODE1:
 	int	10h
 	mov	CRTCOL,ah
 	call	getshape
+resetvt:
 	call	VEOSALL
 	call	VBOSON
 	jmp	VPCOMP
@@ -781,7 +934,12 @@ statusrow:
 	mov	dh,18h
 	mov	dl,CRTCOL
 	dec	dl
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
 	int	10h
+	endif
 	cmp	bosflag,0
 	je	rowdone
 	mov	si,offset title80
@@ -793,24 +951,41 @@ rowchar:
 	push	ax
 	mov	ah,2
 	xor	bh,bh
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
 	int	10h
+	endif
 	pop	ax
 	mov	bx,000eh
 	mov	cx,1
 	mov	ah,9
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
 	int	10h
+	endif
 	inc	dl
 	jmps	rowchar
 rowdone:
 	mov	dx,CURSOR
 	jmp	SETCURSOR
 VIDCOM:
+	if dual
+	cmp	hidden,0
+	je	romvid
+	jmp	backvid
+romvid:
+	endif
 	int	10h
 	ret
 VPCOMP:
 	mov	word ptr STATE,offset VIDNORM
 	ret				; To normalacy
 
+	if 1-mpm
 ; Apply only the latest user on console activity. Temporary user changes
 ; during program lookup must not flash on the status row.
 setuser:
@@ -844,6 +1019,7 @@ userdone:
 	ret
 
 editscan db 4bh,1,4dh,6,47h,80h,4fh,81h,48h,17h,50h,0,53h,7,0,0
+	endif
 PFKSCAN	db	'SRQPOMKIHGDCBA@?>=<;'
 
 PFKTABLE	db	'DIR A:',CR,0,'............'	; F1
@@ -941,10 +1117,164 @@ CURCUR	dw	0607h
 CURLON	dw	0607h
 CURLOFF	dw	2607h
 bosflag	db	0ffh
+	if 1-mpm
 curuser	db	0
 lastuser db	0
 title80	db	' CP/M-80 V2.2 U'
 digits80 db	'0',0,0
 signon	db	CR,LF,LF,'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
 	db	CR,LF,'Copyright (C) 1976-1980, Digital Research',CR,LF,0
+	endif
+	if mpm-dual
+title80 db ' MP/M-80 II V2.0',0
+	endif
+	if dual
+title80 db ' MP/M-80 II V2.0  Console '
+number	db '0',0
+vidend	db 0
+active	db 0			; keyboard and display owner
+hidden	db 0			; VT52 currently drawing into RAM
+
+; Page zero is always the selected screen. Swap all text/attribute
+; pairs on selection and restore the incoming cursor position and shape.
+exchange:
+	cld
+	mov	ax,shadow
+	mov	es,ax
+	push	ds
+	mov	ax,0b800h
+	cmp	CRTMOD,7
+	jne	colorpage
+	mov	ax,0b000h
+colorpage:
+	mov	ds,ax
+	xor	si,si
+	xor	di,di
+	mov	cx,2000
+swapscr:
+	lodsw
+	xchg	ax,es:[di]
+	mov	-2[si],ax
+	inc	di
+	inc	di
+	loop	swapscr
+	pop	ds
+	xor	active,1
+	call	swapvt
+	jmp	VRSTCPT
+
+; Keep the parser, programmable keys and title together. ES continues
+; to address the inactive text buffer while VIDOUT runs.
+backctx:
+	xor	hidden,1
+swapvt:
+	mov	ax,shadow
+	mov	es,ax
+	mov	di,4000
+	mov	si,offset PFKTABLE
+	mov	cx,offset vidend-offset PFKTABLE
+swapctx:
+	lodsb
+	xchg	al,es:[di]
+	mov	-1[si],al
+	inc	di
+	loop	swapctx
+	ret
+
+; Off-screen equivalents of the text operations used by VIDCOM.
+; CURSOR and CURCUR already record cursor changes. Palette changes
+; must not reach the adapter. Both cell operations supply DX directly,
+; including the temporary positions used by ESC N and the status row.
+backvid:
+	cmp	ah,6
+	je	backrect
+	cmp	ah,7
+	je	backrect
+	cmp	ah,8
+	je	backread
+	cmp	ah,9
+	jne	backdone
+	push	di
+	call	cellpos
+	mov	ah,bl
+	mov	es:[di],ax
+	pop	di
+backdone:
+	ret
+backread:
+	push	di
+	call	cellpos
+	mov	ax,es:[di]
+	pop	di
+	ret
+
+; Convert row DH and column DL to a byte offset in the 80-column page.
+cellpos:
+	push	ax
+	mov	al,160
+	mul	dh
+	mov	di,ax
+	mov	al,dl
+	xor	ah,ah
+	add	di,ax
+	add	di,ax
+	pop	ax
+	ret
+
+; CX and DX bound the inclusive rectangle. Erases cover a partial
+; line or whole rows. Insert/delete and line feed shift full rows by
+; one line and leave the status row untouched.
+backrect:
+	push	ds
+	push	es
+	pop	ds
+	mov	bl,dh
+	sub	bl,ch			; number of rows after the first
+	sub	dl,cl
+	inc	dl			; width of the erase
+	xchg	dx,cx			; DX = upper left, CL = width
+	call	cellpos
+	xor	ch,ch
+	or	al,al
+	jz	clearrow
+	mov	dx,ax			; DH = scroll direction
+	mov	al,80
+	mul	bl
+	mov	cx,ax			; count of cells to move
+	cmp	dh,6
+	je	scrollup
+	; Copy from the bottom for an overlapping downward move.
+	push	di
+	add	di,ax
+	add	di,ax
+	sub	di,2
+	mov	si,di
+	add	di,160
+	std
+	rep	movsw
+	cld
+	pop	di			; clear the vacated top row
+	jmps	lastrow
+scrollup:
+	mov	si,di
+	add	si,160
+	rep	movsw			; DI now points at the vacated bottom row
+lastrow:
+	mov	cx,80
+	xor	bl,bl
+clearrow:
+	mov	ah,bh
+	mov	al,' '
+clearloop:
+	push	cx
+	push	di
+	rep	stosw
+	pop	di
+	pop	cx
+	add	di,160
+	dec	bl
+	jns	clearloop
+	pop	ds
+	ret
+	endif
 	end

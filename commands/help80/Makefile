@@ -1,6 +1,6 @@
 TOOLS=help80.com help80.hlp
 # Topics of the OS disk commands, then of the built-in and development tools.
-TOPICS=asm80 cls ddt80 dump ed edix go80 go86 help80 hexcom load pip stat submit xsub dform ver80 runz80 more \
+TOPICS=asm80 cls ddt80 dump ed edix go80 go86 help80 hexcom load pip stat submit xsub dform hdmaint ver80 runz80 more \
 	dir era ren save type user mac80 rmac80 link80 lib80 sid80
 TNYLPO=tnylpo
 
