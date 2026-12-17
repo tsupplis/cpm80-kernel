@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KERNEL = ROOT / 'kernel'
+DFORM = ROOT / 'commands/dform'
 REF = ROOT / 'media/ref'
 
 
@@ -92,8 +93,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
 
     (folder / 'diskdefs').write_bytes((ROOT / 'media/diskdefs').read_bytes())
-    run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', KERNEL / 'boot.bin',
-        '--loader', KERNEL / 'loader.bin', '--format', 'cpm86-320')
+    run(sys.executable, ROOT / 'tools/pack_floppy_320.py', 'logical.img', '--boot', DFORM / 'bootsect.bin',
+        '--loader', DFORM / 'loader.bin', '--format', 'cpm86-320')
     files = {boot_name: direct or KERNEL / 'cpmboot.sys',
              'CPM80.SYS': system80 or KERNEL / 'cpm80.sys',
              'CPM86.SYS': cpm86 or REF / 'cpm.sys',
@@ -316,8 +317,8 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
         run('psi', 'target.psi', '-O', 'raw', '-o', 'formatted.img')
         data = (folder / 'formatted.img').read_bytes()
         track = bytearray([0xe5]) * 4096
-        boot = (KERNEL / 'boot.bin').read_bytes()
-        loader = (KERNEL / 'loader.bin').read_bytes()
+        boot = (DFORM / 'bootsect.bin').read_bytes()
+        loader = (DFORM / 'loader.bin').read_bytes()
         track[:len(boot)] = boot
         if format_floppy == 320:
             track[511] = 1

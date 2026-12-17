@@ -2,12 +2,11 @@ TNYLPO=tnylpo
 MAC=$(TNYLPO) -n ../dev/mac80.com
 HEXCOM=pcdev_hexcom
 ASM86 ?= cpm86_asm86
-H862BIN ?= pcdev_h862bin
 GENCMD ?= cpm86_gencmd
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
-all: cpm80.sys ccp.bin bdos.bin boot.bin loader.bin
+all: cpm80.sys ccp.bin bdos.bin
 
 %.hex: %.asm Makefile
 	$(RM) $@
@@ -72,8 +71,6 @@ cpmboot.sys: cpmboot.h86
 	$(GENCMD) $< 8080 'CODE[A51,M0000]'
 	mv cpmboot.cmd $@
 
-%.bin: %.h86
-	$(H862BIN) $< $@
 %.h86: %.a86 Makefile
 	$(RM) $@
 	$(ASM86) $*

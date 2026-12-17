@@ -1,6 +1,6 @@
 	title 'DFORM - CP/M-80 PC floppy formatter'
-; Port of the CP/M-86 DFORM ROM BIOS path. The kernel supplies the two
-; boot stages at build time. The appended boot track is also the reference
+; Port of the CP/M-86 DFORM ROM BIOS path. Both boot stages are local.
+; The appended boot track is also the reference
 ; for read-back verification. Logical tracks on head 1 traverse cylinders backwards.
 	org	100h
 bdos	equ	5

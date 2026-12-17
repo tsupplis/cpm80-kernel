@@ -20,8 +20,6 @@ UNITS = {
     'pcvideo.h86': ('pcvideo.a86', 'pcio.lib'),
     'lineedit.h86': ('lineedit.a86', 'pcio.lib'),
     'zcore.h86': ('zcore.a86', 'pcio.lib', 'map80.lib'),
-    'boot.bin': ('boot.a86',),
-    'loader.bin': ('loader.a86',),
     'cpmboot.sys': ('cpmboot.a86',),
 }
 
@@ -49,14 +47,15 @@ def check_dform():
     with tempfile.TemporaryDirectory() as work:
         unit = Path(work) / 'commands/dform'
         unit.mkdir(parents=True)
-        for name in ('Makefile', 'dform.asm', 'boottrk.dat'):
+        for name in ('Makefile', 'dform.asm', 'bootsect.a86', 'loader.a86'):
             shutil.copyfile(source / name, unit / name)
         dev = Path(work) / 'dev'
         dev.mkdir()
         shutil.copyfile(ROOT / 'dev/mac80.com', dev / 'mac80.com')
         subprocess.run(['make', 'check'], cwd=unit, timeout=30, check=True)
-        if (unit / 'dform.com').read_bytes() != (source / 'dform.com').read_bytes():
-            raise AssertionError('DFORM differs in isolation')
+        for name in ('bootsect.bin', 'loader.bin', 'boottrk.bin', 'dform.com'):
+            if (unit / name).read_bytes() != (source / name).read_bytes():
+                raise AssertionError(f'{name} differs in isolation')
     print('PASS isolated dform.com', flush=True)
 
 
@@ -65,7 +64,7 @@ def check_hdmaint():
     with tempfile.TemporaryDirectory() as work:
         unit = Path(work)
         for name in ('Makefile', 'hdmain.plm', 'part.plm', 'volume.plm', 'hdio.asm',
-                     'mbr.a86', 'btlarge.a86', 'ldlarge.a86', 'bootchk.py'):
+                     'mbr.a86', 'bootsect.a86', 'loader.a86', 'bootchk.py'):
             shutil.copyfile(source / name, unit / name)
         subprocess.run(['make', 'check'], cwd=unit, timeout=60, check=True)
         if (unit / 'hdmaint.com').read_bytes() != (source / 'hdmaint.com').read_bytes():

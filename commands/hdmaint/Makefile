@@ -2,7 +2,7 @@
 .DELETE_ON_ERROR:
 all: hdmaint.com
 
-STAGES=mbr.bin btlarge.bin ldlarge.bin
+STAGES=mbr.bin bootsect.bin loader.bin
 ISIS ?= isis
 PLM80 = :F1:plm80
 ifdef PLM80DIR

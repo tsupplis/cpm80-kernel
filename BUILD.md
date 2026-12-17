@@ -27,22 +27,16 @@ CP/M 2.2 tolerated the duplicate file close that caused an FCB checksum
 error on MP/M. MAC80 2.1 replaces the call at 2C8Bh with three NOPs,
 keeps the final close at 2CB6h and updates the banner digit at 2CE6h.
 
-DFORM embeds its own 4096-byte `commands/dform/boottrk.dat`. The top-level build
-checks it against the first track of the 320 KiB image. After a boot-stage
-change, verify the rebuilt stages, then refresh
-the track from the newly built image when the comparison reports a mismatch.
-
-```sh
-dd if=media/cpm80-320.img of=commands/dform/boottrk.dat bs=4096 count=1
-make -C commands/dform clean
-make check
-```
+DFORM assembles `bootsect.a86` and `loader.a86` in `commands/dform/` and
+appends the generated 4,096-byte `boottrk.bin` to the COM file. The media
+build uses the same two stages. The top-level build compares the first
+track of the 320 KiB image with `boottrk.bin`.
 
 ## Verification
 
 Run the module checks from the repository root in a terminal. Each isolated
 kernel build gets one source file, its declared interfaces and the kernel Makefile.
-DFORM gets its own sources and boot track in a checkout without a kernel directory.
+DFORM builds its boot track from its own sources in a checkout without a kernel directory.
 The 8080 builds also get the project's MAC assembler. HDMAINT builds its own MBR,
 partition boot and loader from the sources in its command directory. The tests
 compare the resulting files byte for byte with the integrated build.
@@ -198,7 +192,7 @@ checkout and repeat for the relevant files below. Check local changes with
 | `pcfloppy.lib` and `pcbioexp.a86` at `CHK_CACHE` | `cpm80.a86` uses `fdselect`, `fdchs`, `fdread` and `diskio`. Writes finish synchronously. EXP can defer dirty tracks. |
 | `pcbioexp.a86` at `CHKCPMPAR`, `HD_CAPACITY` and `CALC_PHYSEC_HDD` | `pchdisk.a86` uses `mount`, `capacity` and `translate` with local label checks and 8080 allocation limits. |
 
-Compare `kernel/boot.a86` and `kernel/loader.a86` byte for byte with EXP's
+Compare `commands/dform/bootsect.a86` and `commands/dform/loader.a86` byte for byte with EXP's
 `commands/dskmaint/bootsect.a86` and `commands/dskmaint/loader.a86`.
 Compare the tracked `kernel/pcdisks.lib` with the EXP file generated from
 `pcdisks.def`. Run the kernel checks and guest tests above before advancing

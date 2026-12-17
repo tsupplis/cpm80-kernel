@@ -19,8 +19,7 @@ DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
 media: kernel commands
 	$(MAKE) -C kernel cpmboot.sys
 	$(MAKE) -C media
-	@dd if=media/cpm80-320.img bs=4096 count=1 2>/dev/null | cmp - commands/dform/boottrk.dat || \
-	    { echo "DFORM boot track differs. See BUILD.md."; exit 1; }
+	@dd if=media/cpm80-320.img bs=4096 count=1 2>/dev/null | cmp - commands/dform/boottrk.bin
 
 images: media
 	$(MAKE) $(OS_IMGS) $(DEV_IMGS)

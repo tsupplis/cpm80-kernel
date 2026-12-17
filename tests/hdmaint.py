@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from cpmboot import ROOT, attach_roms, guest
+from cpmboot import DFORM, ROOT, attach_roms, guest
 
 
 def configure(folder, cylinders, hard=False, second=False, selector=False):
@@ -19,7 +19,7 @@ def configure(folder, cylinders, hard=False, second=False, selector=False):
         # Put the bundled CP/M-86 kernel on a separate source floppy.
         shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
         subprocess.run([sys.executable, ROOT / 'tools/pack_media.py', '--size', '320',
-                        '--boot', ROOT / 'kernel/boot.bin', '--loader', ROOT / 'kernel/loader.bin',
+                        '--boot', DFORM / 'bootsect.bin', '--loader', DFORM / 'loader.bin',
                         'other.img', ROOT / 'media/ref/cpm.sys'], cwd=folder, check=True, timeout=30)
         cfg += 'disk { drive=1 type="auto" file="other.img" }\n'
     if hard:
@@ -54,8 +54,8 @@ def check_volume(img, index, first, count, shift):
     start = first*68*512
     sector = img[start:start+8192]
     stages = ROOT / 'commands/hdmaint'
-    assert sector[:1024] == (stages / 'btlarge.bin').read_bytes()*2
-    assert sector[2048:] == (stages / 'ldlarge.bin').read_bytes()
+    assert sector[:1024] == (stages / 'bootsect.bin').read_bytes()*2
+    assert sector[2048:] == (stages / 'loader.bin').read_bytes()
     label = sector[1536:2048]
     assert sum(struct.unpack('<256H', label)) % 65536 == 0
     assert struct.unpack_from('<HHBB', label, 33) == (first, count, 4, 17)

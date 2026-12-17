@@ -118,7 +118,7 @@ checksum, geometry, disk parameters, directory reservations and remap
 limits. Only SELDSK can publish the resulting translation state and DPB.
 Validating another unit leaves the selected drive usable on either outcome.
 
-The local MBR, BTLARGE and LDLARGE sources and the H86 declaration checks
+The local `mbr.a86`, `bootsect.a86` and `loader.a86` sources and H86 checks
 derive from the maintained CP/M-86 HDMAINT 1.2N reconstruction. These x86
 stages run before CP/M-80 starts. The hard disk loader provides the resident
 INT E0h file interface used by CPMBOOT. DFORM installs a separate floppy

@@ -37,5 +37,6 @@
 /disks.tmp.zip
 __pycache__/
 
+/commands/dform/*.h86
 /commands/hdmaint/*.h86
 /commands/hdmaint/hdboot.asm
