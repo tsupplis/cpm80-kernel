@@ -152,6 +152,7 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 - EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
 - SUBMIT keeps its queue on the original drive and user across warm boots. `USER` changes the user for subsequent commands.
 - Disk B includes ASM80, MAC80, RMAC80, LINK80, LIB80, SID80 (SID 1.4), HEXCOM 3.0, BASIC tools and libraries, the `BCLOAD` header for BRUN, ED, PIP, SUBMIT and a spare `cpmboot.sys`.
+- MAC80 2.1 is a local revision of MAC 2.0 that closes the listing and symbol files only once.
 - Command sources are in `commands/`. The original binaries in `base/` are for build checks. MOVCPM and SYSGEN are build references only.
 
 ## Disk support

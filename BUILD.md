@@ -21,6 +21,12 @@ The makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run 
 
 `make images` copies the six release floppies from `media/` to the root. `make dist` also creates `disks.zip`.
 
+Disk B and the kernel and command builds use `dev/mac80.com` directly.
+This local revision of Digital Research MAC 2.0 displays `CP/M MACRO ASSEM 2.1`.
+CP/M 2.2 tolerated the duplicate file close that caused an FCB checksum
+error on MP/M. MAC80 2.1 replaces the call at 2C8Bh with three NOPs,
+keeps the final close at 2CB6h and updates the banner digit at 2CE6h.
+
 DFORM embeds its own 4096-byte `commands/dform/boottrk.dat`. The top-level build
 checks it against the first track of the 320 KiB image. After a boot-stage
 change, verify the rebuilt stages, update `kernel/boot.sha`, then refresh

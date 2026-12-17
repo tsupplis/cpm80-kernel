@@ -381,7 +381,7 @@ seclim:	ds	1
 marker:	ds	1
 capbit:	ds	1
 sig:	db	'DF32'
-banner: db	13,10,'CP/M-80 FLOPPY FORMATTER',13,10,'$'
+banner: db	13,10,'CP/M-80 FLOPPY FORMATTER VER 1.0N',13,10,'$'
 help:	db	'USAGE: DFORM drive: { [options] ... }',13,10,13,10
 	db	'  A: or B:  Target floppy drive (required)',13,10
 	db	'  320       Double-sided, 320K (default)',13,10
