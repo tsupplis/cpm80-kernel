@@ -135,6 +135,11 @@ mode and RUNZ80. The assignments are fixed.
 | `PIP PUN:=NOTES.TXT` | Send text over COM1 with the CP/M punch leader, Ctrl-Z and trailer. |
 | `PIP NOTES.TXT=RDR:` | Receive text over COM1. Wait for the reader prompt, then send the text followed by Ctrl-Z. Ctrl-C at the guest keyboard cancels the wait and preserves the original file. Other keys typed while waiting are discarded. |
 
+PIP reuses `NAME.$$$` for each copy to `NAME.EXT`, or `NAME.$P$` for a
+literal `NAME.$$$` destination. An interrupted copy can leave this work file
+behind. Retrying replaces it automatically. Keep other files under different
+names. PIP refuses a copy if the work file is itself an input.
+
 A failed PIP command or a failed direct printer or punch write stops the
 active SUBMIT batch. The CCP cancels the queue on its original drive
 under its original user, even if the command copied files across drives.

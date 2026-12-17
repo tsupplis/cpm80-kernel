@@ -66,6 +66,7 @@ All guest writes go to disposable copies.
 ```sh
 python3 tests/cpmboot.py
 python3 tests/ports.py
+python3 tests/edpip.py
 python3 tests/go80.py
 python3 tests/go86.py
 python3 tests/cpmboot.py --media

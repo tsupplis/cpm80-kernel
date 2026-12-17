@@ -96,6 +96,10 @@ def check(folder):
         command(con, 'pip lst:=msg.txt')
         assert paper.read_bytes() == b'previous\r\n' + TEXT
         print('PASS LIST appended to LPT1 without writing file contents on screen', flush=True)
+        command(con, 'pip prn:=msg.txt')
+        formatted = b'\f     1: Line one        123\r\n     2: Line two\r\n'
+        assert paper.read_bytes() == b'previous\r\n' + TEXT + formatted
+        print('PASS PRN sent numbered lines with expanded tabs to the list device', flush=True)
         log = (folder / 'pce.log').read_text(errors='replace')
         path = re.search(r'char-pty: (\S+)', log)
         assert path, 'No COM1 terminal'
@@ -127,11 +131,16 @@ def check(folder):
     (folder / 'other.sub').write_bytes(other)
     shutil.copyfile(folder / 'disk', folder / 'second')
     run(*copy, 'second', 'other.sub', '0:$$$.SUB')
+    run(*copy, 'second', 'keep.txt', '0:retry.$$$')
+    run(*copy, 'second', 'keep.txt', '0:src.$$$')
     run(*twist, 'twist', 'second', 'second.img')
     cfg += 'disk { drive=1 type="auto" file="second.img" }\n'
     (folder / 'test.cfg').write_text(re.sub(r'^(parport|serial) .*$', '', cfg, flags=re.M))
     with guest(folder) as con:
         con.wait('CP/M-80 V2.2 U0', prompt=True)
+        command(con, 'pip b:retry.txt=msg.txt')
+        command(con, 'pip b:src.txt=b:src.$$$', 'SOURCE IS WORK FILE')
+        command(con, 'pip b:src.txt=msg.txt,b:src.$$$', 'SOURCE IS WORK FILE')
         command(con, 'ports', 'LPT offline')
         command(con, 'pip lst:=msg.txt', 'LPT1 not ready')
         command(con, 'pip pun:=msg.txt', 'COM1 I/O error')
@@ -139,6 +148,13 @@ def check(folder):
         command(con, 'ver80', 'TPA Size (58.2K)')
     verify()
     print('PASS missing devices reported errors and preserved the received file', flush=True)
+    run(*twist, 'untwist', 'second.img', 'second.out')
+    assert not user0_names('second.out').intersection({b'RETRY   $$$', b'SRC     TXT'})
+    run(*copy, 'second.out', '0:src.$$$', 'saved.src')
+    assert (folder / 'saved.src').read_bytes() == original
+    run(*copy, 'second.out', '0:retry.txt', 'saved.retry')
+    assert (folder / 'saved.retry').read_bytes().startswith((folder / 'msg.txt').read_bytes())
+    print('PASS PIP reused stale work file and protected single and concatenated inputs', flush=True)
 
     for name, error in [('print', 'LPT1 not ready'), ('send', 'COM1 I/O error'),
                         ('copy', 'NO FILE: =A:MISSING.TXT')]:

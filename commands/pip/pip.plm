@@ -540,9 +540,8 @@ DECLARE ZEROSUP BYTE,  /* ZERO SUPPRESSION */
         /* CASE 9 IS UL1 */
                 DO; IOBYTE = 1100$0000B; GO TO LSTL;
                 END;
-        /* CASE 10 IS PRN (TABS EXPANDED, LINES LISTED, CHANGED TO LST) */
-                DO; IOBYTE = 1000$0000B; GO TO LSTL;
-                END;
+        /* PRN formats the text but uses the current list assignment. */
+            GO TO LSTL;
         /* CASE 11 IS LST */
             LSTL:
                 CALL MON1(5,B);
@@ -766,7 +765,7 @@ GETSOURCEC: PROCEDURE BYTE;
         END;
     IF CONCHK THEN /* TEST FOR CONSOLE CHAR READY */
         DO;
-        IF SCOM THEN /* SOURCE IS A COM FILE */
+        IF OBJ THEN /* BINARY TRANSFER */
             CONCHK = (CONCNT := CONCNT + 1) = 0; ELSE /* ASCII */
             CONCHK = B = LF;
         IF CONCHK THEN
@@ -813,6 +812,7 @@ GETSOURCE: PROCEDURE BYTE;
         DO; IF MATCH(STARTS) THEN
             DO; FEEDBASE = STARTS; STARTS = 0;
             FEEDLEN = MATCHLEN + 1;
+            MATCHLEN = 0; /* Start the quit search with no matched bytes. */
             END; /* OTHERWISE NO MATCH, SKIP CHARACTER */
         END; ELSE
     IF QUITS > 0 THEN /* PASS CHARACTERS TIL MATCH */
@@ -1063,7 +1063,7 @@ EQUAL: PROCEDURE(A,B) BYTE;
 READ$EOF: PROCEDURE BYTE;
     /* RETURN TRUE IF END OF FILE */
     CHAR = GETSOURCE;
-   IF SCOM THEN RETURN HARDEOF < NSOURCE;
+   IF OBJ THEN RETURN HARDEOF < NSOURCE;
     RETURN CHAR = ENDFILE;
     END READ$EOF;
 
@@ -1212,16 +1212,42 @@ WORKTYPE: PROCEDURE;
     ELSE CALL MOVEXT(.('$$$'));
     END WORKTYPE;
 
-SETUPDEST: PROCEDURE;
+SETUPDEST: PROCEDURE(LIST);
+    DECLARE (LIST,SAVED) BYTE;
+
+    CHECK$SOURCE: PROCEDURE;
+        DECLARE I BYTE;
+        IF DDISK <> SDISK OR CUSER <> SUSER THEN RETURN;
+        DO I = 1 TO FNSIZE;
+            IF (SOURCE(I) AND 7FH) <> (DEST(I) AND 7FH) THEN RETURN;
+            END;
+        CALL ERROR(.('SOURCE IS WORK FILE$'));
+        END CHECK$SOURCE;
+
     CALL SELECT(DDISK);
     DHEX = EQUAL(.DEST(FEXT),.('HEX$'));
     CALL MOVE(.DEST(FEXT),.FEXTH,FEXTL); /* SAVE TYPE */
     DEST(ROFILE) = DEST(ROFILE) AND 7FH;
     DEST(SYSFILE)= DEST(SYSFILE)AND 7FH;
     CALL WORKTYPE;
-    CALL SETDMA(.BUFF);
-    CALL SEARCH(.DEST);
-    IF DCNT <> 255 THEN CALL ERROR(.('TEMP FILE EXISTS$'));
+    /* Check every input before reusing a work file, including later
+       members of a concatenation. SCAN leaves CBP at the delimiter. */
+    IF LIST THEN
+        DO; SAVED = CBP;
+        CALL SCAN(.SOURCE);
+        IF TYPE <> SPECL OR CHAR <> '=' THEN CALL FORMERR;
+        DO WHILE CHAR <> CR;
+            SUSER = CUSER;
+            CALL SCAN(.SOURCE);
+            IF TYPE = FILE THEN DO; SDISK = DISK - 1; CALL CHECK$SOURCE; END;
+            ELSE IF TYPE <> PERIPH THEN CALL FORMERR;
+            CALL SCAN(.SOURCE);
+            IF TYPE <> SPECL OR (CHAR <> ',' AND CHAR <> CR) THEN CALL FORMERR;
+            END;
+        CBP = SAVED;
+        END;
+    ELSE CALL CHECK$SOURCE;
+    CALL DELETE(.DEST); /* REMOVE OLD $$$ FILE */
     CALL MAKE(.DEST); /* CREATE A NEW ONE */
     IF DCNT = 255 THEN CALL ERROR(.('NO DIRECTORY SPACE$'));
     MADE = TRUE;
@@ -1341,7 +1367,7 @@ SIMPLECOPY: PROCEDURE;
         END REALEOF;
     CALL SIZE$MEMORY;
     TCBP = MCBP; /* FOR ERROR TRACING */
-    CALL SETUPDEST;
+    CALL SETUPDEST(FALSE);
     CALL SETUPSOURCE;
     /* FILES READY FOR DIRECT COPY */
     FASTCOPY = TRUE;
@@ -1546,7 +1572,7 @@ SIMPLECOM:
     IF TYPE = FILE THEN
         DO; /* DESTINATION IS A FILE, SAVE EXTENT NAME */
         CALL SET$DDISK;
-        CALL SETUPDEST;
+        CALL SETUPDEST(TRUE);
         CHAR = 255;
         END; ELSE
     /* PERIPHERAL NAME */
@@ -1577,7 +1603,7 @@ SIMPLECOM:
             CALL ERROR(.('CANNOT READ$'));
 
 
-      SCOM = SCOM OR OBJ; /* MAY BE ABSOLUTE COPY */
+      OBJ = SCOM OR OBJ; /* MAY BE ABSOLUTE COPY */
       PSOURCE = CHAR + 1;
       IF CHAR = RDR THEN CALL PRINT(.('Reading RDR: until Ctrl-Z',CR,LF,'$'));
       IF CHAR = NULP THEN CALL NULLS; ELSE

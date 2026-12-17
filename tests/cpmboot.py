@@ -50,7 +50,8 @@ class Console:
 
     def command(self, line):
         for char in line:
-            keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal'}.get(char, char)
+            keyname = {' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal',
+                       '$': '+Shift 4 -Shift', ',': 'Comma'}.get(char, char)
             self.send(f'key {keyname}\nc 10000')
         self.send('key Return')
 

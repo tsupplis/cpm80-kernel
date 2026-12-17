@@ -1,13 +1,10 @@
 TOOLS=ed.com
-TNYLPO=tnylpo
-MAC=$(TNYLPO) -n ../../dev/mac80.com
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
 HEXCOM=pcdev_hexcom
-HEXPAT=pcdev_hexpat
 
 ISIS ?= isis
 PLM80 = :F1:plm80
@@ -29,9 +26,11 @@ endif
 	test -s $@
 	grep -Eiq 'ASSEMBLY COMPLETE,[[:space:]]*0 ERROR|ASSEMBLY COMPLETE,[[:space:]]*NO ERROR' $*.lst
 
-ed.mod: ed.obj mcd80p.obj
+ed.mod: ed.obj edmove.obj mcd80p.obj
 	$(RM) $@
-	$(ISIS) :F3:link 'mcd80p.obj,ed.obj,:F3:plm80.lib' to $@
+	$(ISIS) :F3:link 'mcd80p.obj,ed.obj,edmove.obj,:F3:plm80.lib' to $@ > edlink.lst 2>&1
+	cat edlink.lst
+	! grep -qi 'UNRESOLVED EXTERNAL' edlink.lst
 	test -s $@
 
 %.abs: %.mod Makefile
@@ -44,17 +43,10 @@ ed.mod: ed.obj mcd80p.obj
 	$(ISIS) :F3:objhex $< to $@
 	test -s $@
 
-%.hex: %.asm Makefile
-	$(RM) $@
-	$(MAC) $*
-	test -s $@
-
-ed.com: ed.hex ed20pat.hex
+ed.com: ed.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) ed
-	mv ed.com ed.bin
-	$(HEXPAT) ed.bin $@ < ed20pat.hex
 
 check: all
 
 clean:
-	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst ed.bin
+	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst
