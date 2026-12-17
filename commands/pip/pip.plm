@@ -166,10 +166,6 @@ DECLARE
     HARDEOF ADDRESS,              /* SET TO NSOURCE ON REAL EOF */
     NDEST ADDRESS;                /* NEXT DESTINATION CHARACTER */
 
-DECLARE
-    /* SUBMIT FILE CONTROL BLOCK FOR ERROR DELETE */
-    SUBFCB (*) BYTE DATA (0,'$$$     SUB',0,0,0);
-
   DECLARE
     PDEST BYTE,                   /* DESTINATION DEVICE */
     PSOURCE BYTE;                 /* CURRENT SOURCE DEVICE */
@@ -411,19 +407,24 @@ INTIN: PROCEDURE BYTE;
 DECLARE ZEROSUP BYTE,  /* ZERO SUPPRESSION */
     (C3,C2,C1) BYTE;     /* LINE COUNT ON PRINTER  */
 
+  DECLARE MADE BYTE;
   ERROR: PROCEDURE(A);
     DECLARE A ADDRESS, I BYTE;
     CALL SETCUSER;
+    IF MADE THEN DO;
+        CALL SELECT(DDISK);
+        CALL CLOSE(.DEST);
+        CALL DELETE(.DEST);
+        MADE = FALSE;
+        END;
     CALL PRINT(A); CALL PRINTCHAR(':'); CALL PRINTCHAR(' ');
         DO I = TCBP TO CBP;
         IF I < COMLEN THEN CALL PRINTCHAR(COMBUFF(I));
         END;
     /* ZERO THE COMLEN IN CASE THIS IS A SINGLE COMMAND */
     COMLEN = 0;
-    /* DELETE ANY $$$.SUB FILES IN CASE BATCH PROCESSING */
-    /* DELETE SUB FILE ONLY IF PRESENT (MAY BE R/O DISK) */
-    CALL SEARCH(.SUBFCB);
-    IF DCNT <> 255 THEN CALL DELETE(.SUBFCB);
+    /* The CCP cancels its own batch on warm boot, even after a drive change. */
+    CALL MON1(43,0);
     CALL CRLF;
     GO TO RETRY;
     END ERROR;
@@ -680,6 +681,7 @@ LTRAN: PROCEDURE(B) BYTE;
 GETSOURCEC: PROCEDURE BYTE;
     /* READ NEXT SOURCE CHARACTER */
     DECLARE (IOB,B,CONCHK) BYTE;
+    DECLARE RX ADDRESS;
 
     IF PSOURCE - 1 <= RDR THEN /* 1 ... RDR+1 */
         DO; IF (BLOCK OR HEXT) AND CONBRK THEN
@@ -712,7 +714,16 @@ GETSOURCEC: PROCEDURE BYTE;
                END;
         /* CASE 6 IS RDR */
             RDRL:
-                B = MON2(3,0) AND 7FH;
+                DO;
+                /* BDOS 3 returns FF1Ah on failure. Use normal PIP cleanup
+                   instead of committing the partial file as a valid EOF. */
+                RX = MON3(3,0);
+                IF RX = 0FF1AH THEN DO;
+                    IOBYTE = IOB;
+                    CALL ERROR(.('READER STOPPED$'));
+                    END;
+                B = LOW(RX) AND 7FH;
+                END;
         /* CASE 7 IS OUT */
             GO TO NOTSOURCE;
         /* CASE 8 IS LPT */
@@ -1194,16 +1205,26 @@ FORMERR: PROCEDURE;
     CALL ERROR(.('INVALID FORMAT$'));
     END FORMERR;
 
+WORKTYPE: PROCEDURE;
+    /* A literal $$$ output needs a distinct temporary extension. */
+    IF (FEXTH(0) AND 7FH) = '$' AND (FEXTH(1) AND 7FH) = '$' AND
+       (FEXTH(2) AND 7FH) = '$' THEN CALL MOVEXT(.('$P$'));
+    ELSE CALL MOVEXT(.('$$$'));
+    END WORKTYPE;
+
 SETUPDEST: PROCEDURE;
     CALL SELECT(DDISK);
     DHEX = EQUAL(.DEST(FEXT),.('HEX$'));
     CALL MOVE(.DEST(FEXT),.FEXTH,FEXTL); /* SAVE TYPE */
     DEST(ROFILE) = DEST(ROFILE) AND 7FH;
     DEST(SYSFILE)= DEST(SYSFILE)AND 7FH;
-    CALL MOVEXT(.('$$$'));
-    CALL DELETE(.DEST); /* REMOVE OLD $$$ FILE */
+    CALL WORKTYPE;
+    CALL SETDMA(.BUFF);
+    CALL SEARCH(.DEST);
+    IF DCNT <> 255 THEN CALL ERROR(.('TEMP FILE EXISTS$'));
     CALL MAKE(.DEST); /* CREATE A NEW ONE */
     IF DCNT = 255 THEN CALL ERROR(.('NO DIRECTORY SPACE$'));
+    MADE = TRUE;
     DEST(32),NDEST = 0;
     END SETUPDEST;
 
@@ -1245,6 +1266,7 @@ CLOSEDEST: PROCEDURE(DIRECT);
     CALL CLOSE(.DEST);
     IF DCNT = 255 THEN
         CALL ERROR(.('CANNOT CLOSE DESTINATION FILE$'));
+    MADE = FALSE;
     CALL MOVEXT(.FEXTH); /* RECALL ORIGINAL TYPTE */
   DEST(12) = 0;
     CALL OPEN(.DEST);
@@ -1258,7 +1280,7 @@ CLOSEDEST: PROCEDURE(DIRECT);
                 IF UTRAN(READCHAR) <> 'Y' THEN
                     DO; CALL PRINT(.('**NOT DELETED**$'));
                     CALL CRLF;
-                    CALL MOVEXT(.('$$$'));
+                    CALL WORKTYPE;
                     CALL DELETE(.DEST);
                     RETURN;
                     END;
@@ -1270,7 +1292,7 @@ CLOSEDEST: PROCEDURE(DIRECT);
         CALL DELETE(.DEST);
         END;
     CALL MOVE(.DEST,.DEST(16),16); /* READY FOR RENAME */
-    CALL MOVEXT(.('$$$'));
+    CALL WORKTYPE;
     CALL RENAME(.DEST);
     END CLOSEDEST;
 
@@ -1444,6 +1466,7 @@ PIPENTRY:
      END;
   /* GET CURRENT USER */
   CUSER = GETUSER;
+  MADE = FALSE;
   /* GET CURRENT DISK */
   CDISK = MON2(25,0);
 
@@ -1556,6 +1579,7 @@ SIMPLECOM:
 
       SCOM = SCOM OR OBJ; /* MAY BE ABSOLUTE COPY */
       PSOURCE = CHAR + 1;
+      IF CHAR = RDR THEN CALL PRINT(.('Reading RDR: until Ctrl-Z',CR,LF,'$'));
       IF CHAR = NULP THEN CALL NULLS; ELSE
       IF CHAR = EOFP THEN CALL PUTDEST(ENDFILE); ELSE
           DO; /* DISK COPY */

@@ -17,7 +17,7 @@ make -C commands/ed check
 make clean
 ```
 
-The makefiles use GNU Make, Perl and shasum. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
+The makefiles use GNU Make and Perl. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
 
 `make images` copies the six release floppies from `media/` to the root. `make dist` also creates `disks.zip`.
 
@@ -29,7 +29,7 @@ keeps the final close at 2CB6h and updates the banner digit at 2CE6h.
 
 DFORM embeds its own 4096-byte `commands/dform/boottrk.dat`. The top-level build
 checks it against the first track of the 320 KiB image. After a boot-stage
-change, verify the rebuilt stages, update `kernel/boot.sha`, then refresh
+change, verify the rebuilt stages, then refresh
 the track from the newly built image when the comparison reports a mismatch.
 
 ```sh
@@ -65,6 +65,7 @@ All guest writes go to disposable copies.
 
 ```sh
 python3 tests/cpmboot.py
+python3 tests/ports.py
 python3 tests/go80.py
 python3 tests/go86.py
 python3 tests/cpmboot.py --media
@@ -72,6 +73,33 @@ python3 tests/cpmboot.py --dform
 python3 tests/hdmaint.py
 python3 commands/runz80/test/runz80.py
 ```
+
+### Character devices
+
+`kernel/pcports.a86` occupies the native slot from 1900h to 1AFFh,
+between the cold-start copy and PCWARM. It uses the ROM device table
+for LPT1 and COM1. The dispatcher and the native editor use the entries
+declared in `pcio.lib`. Both execution modes use the same BIOS vectors.
+The CBIOS, CCP and BDOS bases and the guest TPA are unchanged.
+
+- BDOS 5 and 4 use LIST and PUNCH. Failed output reports the device and
+  sets the command failure flag before warm boot. A printer error during
+  Ctrl-P echo disables copying and lets the user continue editing. BIOS LISTST returns FFh for ready.
+- Native service 7 waits for input. Service 39h fetches the byte separately
+  because the native gate returns only AL. BDOS 3 returns the byte in A
+  and L with H zero. On cancellation or error it returns HL = FF1Ah so
+  byte-only clients see EOF and PIP can discard its own partial file.
+- Private PC BDOS function 43 marks the current command as failed.
+  On warm boot the CCP consumes the flag once and cancels only a previously
+  active queue, using its saved drive and owner. PIP still owns its scratch
+  file. The BDOS and BIOS never manipulate the queue file themselves.
+- `tests/ports.py` checks the configured printer and serial terminal,
+  direct binary transfers in both modes, PIP framing, cancellation and
+  absent devices, including batch cancellation and cross-drive cleanup.
+  `tests/cpmboot.py` checks Ctrl-P and direct LIST against
+  the saved printer bytes and the screen.
+
+### Boot and disk tests
 
 The boot tests use `media/ref/cpm.sys` and `media/ref/ccpm.sys`. CCP/M-86
 tests use 640 KiB of RAM. Use `--cpm86` to try another CP/M-86 image.
@@ -91,7 +119,10 @@ has no fault injection.
 
 Validation and SELDSK must also agree on checksum-correct malformed labels.
 HDCHECK selects C once, validates D, and repeats both probes with damaged
-disk labels while continuing to read C without reselecting it.
+disk labels while continuing to read C without reselecting it. A raw write
+to D must preserve C's translation. A subsequent raw write to C must
+force SELDSK to read and reject the damaged label. HDCHECK writes to
+cylinder 31 on both disposable test images, outside their partitions.
 
 The separate optional hard-disk interchange test takes a CP/M-86 pip.cmd and a DR hard-disk image.
 The image must be bootable (created by HDMAINT). When its volume is larger than

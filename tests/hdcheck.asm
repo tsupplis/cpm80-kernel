@@ -8,11 +8,7 @@
 	lxi	d,28		; SELDSK to the DF32 jump
 	dad	d
 	shld	gate+1
-	lxi	b,2
-	lxi	d,0
-select:	call	0
-	mov	a,h
-	ora	l
+	call	selc
 	jz	bad
 	lxi	b,8
 	mvi	a,10
@@ -42,8 +38,37 @@ select:	call	0
 	call	check
 	jz	bad
 	call	readc
+	; A raw write to D must leave C readable. A write to C must
+	; force SELDSK to inspect its damaged label on the next select.
+	mvi	e,81h
+	call	probe
+	call	readc
+	mvi	e,80h
+	call	probe
+	call	selc
+	jnz	bad
 	lxi	d,passed
 	jmp	print
+selc:	lxi	b,2
+	lxi	d,0
+select:	call	0
+	mov	a,h
+	ora	l
+	ret
+; Cylinder 31 is outside both partitions on the disposable test disks.
+probe:	mvi	d,0
+	lxi	b,1f01h
+	lxi	h,buf
+	mvi	a,72h
+	call	gate
+	ora	a
+	jnz	bad
+	mov	m,e
+	mvi	a,73h
+	call	gate
+	ora	a
+	jnz	bad
+	ret
 check:	mvi	a,74h
 	call	gate
 	ora	a
@@ -65,4 +90,5 @@ gate:	jmp	0
 prompt:	db	'LABELS>$'
 passed:	db	'HD CHECK OK$'
 failed:	db	'HD CHECK FAILED$'
+buf:	ds	512
 	end

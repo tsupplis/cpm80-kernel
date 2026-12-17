@@ -2,15 +2,15 @@
 ;	version 2.0 of ED
 ;
 ; Addresses from LOCATE ed.mod CODE(0100H) STACKSIZE(80) SYMBOLS.
-mem$move	equ	1460h
-moveflag	equ	1dcah
-direction	equ	1db6h
-front		equ	1db8h
-back		equ	1dbah
-first		equ	1dbch
-last		equ	1dbeh
-baseline	equ	1ca6h
-memory		equ	1de5h
+mem$move	equ	14d6h
+moveflag	equ	1e40h
+direction	equ	1e2ch
+front		equ	1e2eh
+back		equ	1e30h
+first		equ	1e32h
+last		equ	1e34h
+baseline	equ	1d1ch
+memory		equ	1e5dh
 ;
 forward		equ	1
 lf		equ	0ah

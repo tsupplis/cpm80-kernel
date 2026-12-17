@@ -66,7 +66,7 @@ memory:	push	ax
 	rep	stosw
 	xor	si,si
 	mov	di,ccpbase
-	mov	cx,0ffffh-ccpbase+1
+	mov	cx,portorg	; copy only the 8080 image, leave disk workspace zeroed
 	rep	movsb
 	xor	ax,ax
 	mov	es,ax
@@ -78,6 +78,7 @@ memory:	push	ax
 	mov	es:word ptr .20ah,cs
 	sti
 	call	vidinit
+	call	portini
 	mov	ds,bank
 	db	0fh,0ffh,80h	; NEC BRKEM 80h
 	call	pcreset		; RETEM after GO86, otherwise halt
@@ -106,7 +107,8 @@ printed: ret
 ; CALLN maps 8080 A to AL and BC to CX. Preserve the guest registers
 ; and segments across ROM calls, including BP (the 8080 stack pointer).
 ; Function numbers follow the CP/M BIOS jump table where applicable:
-; 1 restore CCP, 2/3/4 console status/input/output, 10/11/12 set track,
+; 1 restore CCP, 2/3/4 console, 5/6/7 list/punch/reader, 15 list status,
+; 39h fetch received byte, 10/11/12 set track,
 ; sector and guest DMA offset, 13/14 read/write one 128-byte record.
 ; DFORM operations 40h/42h/43h/45h are specified at maintenance below.
 ; DS is the guest segment on entry. The handler sets DS=CS for its own
@@ -193,9 +195,18 @@ conin:	cmp	al,3
 	call	vidkey
 	ret
 conout:	cmp	al,4
-	jnz	settrk
+	jnz	devices
 	call	vidput
 	ret
+devices:
+	cmp	al,7
+	jbe	portcall
+	cmp	al,15
+	je	portcall
+	cmp	al,pcrx
+	jne	settrk
+portcall:
+	jmp	portio
 settrk:	cmp	al,9
 	jne	trackcall
 	call	selectdisk

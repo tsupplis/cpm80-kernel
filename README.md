@@ -122,6 +122,30 @@ The CCP and programs using BDOS function 10 share the CP/M-86 EXP editing keys.
 - Recall respects the application's buffer size. Ctrl-U and empty lines preserve the previous entry.
 - Raw input retains VT52 and function-key mappings. With wrapping off or an escape sequence pending, BDOS uses the original CP/M 2.2 line editor.
 
+## Printing and serial transfers
+
+The supplied PCE configuration connects the CP/M list device to LPT1
+and the punch and reader to COM1. These BIOS devices work in both 8080
+mode and RUNZ80. The assignments are fixed.
+
+| Command or key | Result |
+| --- | --- |
+| `PIP LST:=NOTES.TXT` | Append text up to Ctrl-Z to `printer.txt` in the launch directory (`media/` with the supplied launcher). |
+| Ctrl-P | Toggle printer echo during line input. |
+| `PIP PUN:=NOTES.TXT` | Send text over COM1 with the CP/M punch leader, Ctrl-Z and trailer. |
+| `PIP NOTES.TXT=RDR:` | Receive text over COM1. Wait for the reader prompt, then send the text followed by Ctrl-Z. Ctrl-C at the guest keyboard cancels the wait and preserves the original file. Other keys typed while waiting are discarded. |
+
+A failed PIP command or a failed direct printer or punch write stops the
+active SUBMIT batch. The CCP cancels the queue on its original drive
+under its original user, even if the command copied files across drives.
+
+PCE prints the COM1 pseudo-terminal path after `char-pty:` at startup.
+Open that path from a second terminal in raw mode before transferring.
+COM1 uses 9600 baud, 8 data bits, no parity and one stop bit. PIP's
+reader takes seven-bit text. Applications using BDOS directly can
+transfer all eight bits. The punch leader and trailer each contain
+40 NUL bytes.
+
 ## Tools
 
 The CCP handles `DIR`, `ERA`, `REN`, `SAVE`, `TYPE` and `USER` and searches user 0 for commands.
@@ -152,6 +176,7 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 - EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
 - SUBMIT keeps its queue on the original drive and user across warm boots. `USER` changes the user for subsequent commands.
 - Disk B includes ASM80, MAC80, RMAC80, LINK80, LIB80, SID80 (SID 1.4), HEXCOM 3.0, BASIC tools and libraries, the `BCLOAD` header for BRUN, ED, PIP, SUBMIT and a spare `cpmboot.sys`.
+- `ASM80` removes the old `.HEX` and `HEXCOM` removes the old `.COM` once setup succeeds. A failed build leaves no output under that name. Missing input, a read-only target or an occupied work file leaves the previous output intact.
 - MAC80 2.1 is a local revision of MAC 2.0 that closes the listing and symbol files only once.
 - Command sources are in `commands/`. The original binaries in `base/` are for build checks. MOVCPM and SYSGEN are build references only.
 
@@ -170,7 +195,7 @@ The `80` suffix distinguishes CP/M-80 tools from their CP/M-86 counterparts.
 ## IBM PC and V20 adaptation
 
 - The PC loader starts `kernel/cpm80.a86` in x86 mode at offset 2500h. It switches the V20/V30 to 8080 mode.
-- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk and console services. The Z80 interpreter runs outside the 64 KiB 8080 address space.
+- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk, console, printer and serial services. The Z80 interpreter runs outside the 64 KiB 8080 address space.
 - The VT52 console reserves 24 lines for applications. Line 25 shows the active user (`CP/M-80 V2.2 U0` at startup).
 - PC sources adapted from `cpm86-kernel` revision `c229fe92179cfc00bf30658d48b446da0f09eb0f`.
 

@@ -1,0 +1,155 @@
+; CP/M-80 PC character devices. DS=CS. The ROM supplies the first
+; parallel and serial addresses. No interrupt vectors or guest buffers.
+	cseg
+	include pcio.lib
+	org	portorg
+	jmp	init
+	org	portorg+3
+	jmp	device
+	org	portorg+6
+	jmp	printchar
+
+; The XT BIOS initializes COM1 to 9600 baud, no parity, one stop, 8 bits.
+; Poll the UART directly afterwards so a terminal needs no modem signals.
+init:	mov	ax,40h
+	mov	es,ax
+	mov	ax,es:word ptr .8
+	mov	lpt,ax
+	mov	ax,es:word ptr .0
+	mov	uart,ax
+	or	ax,ax
+	jz	initend
+	xor	dx,dx
+	mov	ax,00e3h
+	int	14h
+	mov	dx,uart
+	inc	dx
+	xor	al,al
+	out	dx,al		; disable UART interrupts
+	add	dx,3
+	mov	al,3
+	out	dx,al		; assert RTS and DTR
+initend: ret
+
+lpt	dw	0
+uart	dw	0
+rxbyte	db	0
+
+; LISTST returns FFh for ready. Transfers return zero or FFh. The
+; separate byte fetch lets the 8080 BIOS use the existing AL-only gate.
+device:	cmp	al,5
+	je	printchar
+	cmp	al,6
+	je	tx
+	cmp	al,7
+	je	rx
+	cmp	al,15
+	je	status
+	mov	al,rxbyte
+	ret
+
+; Ready when selected, not busy, paper present, and no printer error.
+status:	mov	dx,lpt
+	xor	al,al
+	or	dx,dx
+	jz	statend
+	inc	dx
+	in	al,dx
+	and	al,0b8h
+	cmp	al,098h
+	mov	al,0
+	jne	statend
+	dec	al
+statend: ret
+
+; The native line editor also uses this entry. Preserve CX, ES and SI.
+printchar:
+	call	status
+	or	al,al
+	jz	prnerr
+	dec	dx
+	mov	al,cl
+	out	dx,al
+	add	dx,2
+	mov	al,0dh
+	out	dx,al
+	mov	al,0ch
+	out	dx,al
+	xor	al,al
+	ret
+prnerr:	push	si
+	mov	si,offset noprint
+	jmps	report
+
+; A transmitter with no progress must not lock up the CCP.
+tx:	mov	dx,uart
+	or	dx,dx
+	jz	comerr
+	add	dx,5
+	mov	ah,cl
+	xor	cx,cx
+txwait:	in	al,dx
+	test	al,20h
+	jnz	txready
+	loop	txwait
+	jmps	comerr
+txready:
+	mov	dx,uart
+	mov	al,ah
+	out	dx,al
+	xor	al,al
+	ret
+
+; READER is synchronous. Ctrl-C cancels a wait without pretending
+; that a file ended normally. Consume typeahead so it cannot hide Ctrl-C.
+rx:	mov	dx,uart
+	or	dx,dx
+	jz	comerr
+	add	dx,5
+rxwait:	in	al,dx
+	test	al,1eh		; overrun, parity, framing, break
+	jnz	damaged
+	test	al,1
+	jnz	receive
+	mov	ah,1
+	int	16h
+	jz	rxwait
+	xor	ah,ah
+	int	16h
+	cmp	al,3
+	jne	rxwait
+	push	si
+	mov	si,offset cancel
+	jmps	report
+receive:
+	mov	dx,uart
+	in	al,dx
+	mov	rxbyte,al
+	xor	al,al
+	ret
+damaged:
+	mov	dx,uart
+	in	al,dx
+comerr:	push	si
+	mov	si,offset noser
+report:	push	es
+	push	cx
+	cld
+msgloop:
+	lodsb
+	or	al,al
+	jz	msgend
+	mov	cl,al
+	push	si
+	call	vidput
+	pop	si
+	jmps	msgloop
+msgend:	pop	cx
+	pop	es
+	pop	si
+	mov	al,0ffh
+	ret
+noprint db	13,10,'LPT1 not ready',13,10,0
+noser	db	13,10,'COM1 I/O error',13,10,0
+cancel	db	13,10,'^C',13,10,0
+	end

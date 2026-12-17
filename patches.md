@@ -14,6 +14,15 @@ Addresses below use DDT's COM load origin of 0100h. Subtract 0100h for offsets i
 | 06, PIP | At 0C69h MVI M,80h overwrites IOBYTE when selecting PRN. | Applied by pipfix.asm. The published replacement removes the IOBYTE store on the PRN path. |
 | 09, DEBLOCK | READ clears unacnt. HOME tests hstwrt before clearing hstact. | This bulletin applies to the example deblocking driver. The V20 BIOS implements its own sector cache with synchronous writes. |
 
+The maintained PIP checks for an occupied work name before creating it.
+A failed or cancelled RDR transfer uses the same cleanup as a disk error.
+PIP reports errors through private BDOS function 43. The CCP cancels the
+active queue on warm boot, so PIP never deletes a destination drive's
+unrelated `$$$.SUB` file.
+In this PL/M-80 3.1 build, patch 04 is at 11D8h, patch 05 at 0742h,
+1109h and 16B0h, and patch 06 at 0CB9h. Recheck both the instructions
+and their data addresses in the unpatched binary when changing PIP.
+
 The ED build applies the fixed-address `ed20pat.asm` move routine to the PL/M-80 3.1 output.
 
 ## Changes needed to assemble the selected sources

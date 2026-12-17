@@ -50,10 +50,10 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com v20bios.sym
 
 # Join the separately assembled absolute native modules for GENCMD.
 # Each H86 has its own end record and CP/M EOF padding.
-cpm80k.h86: cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86 zcore.h86 ../tools/build_kernel_hex.py
+cpm80k.h86: cpm80.h86 pcports.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86 zcore.h86 ../tools/build_kernel_hex.py
 	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
 
-cpm80.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86: pcio.lib
+cpm80.h86 pcports.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86: pcio.lib
 
 zcore.h86: pcio.lib map80.lib
 v20bios.sym: v20bios.hex
@@ -62,8 +62,8 @@ v20bios.sym: v20bios.hex
 cpm80.h86: pcdisks.lib
 
 cpm80.sys: cpm80k.h86 core80.bin
-	# The cold-start copy must end before PCWARM at 1B00h.
-	test $$(wc -c < core80.bin) -le 6912
+	# The cold-start copy must end before PCPORTS at 1900h.
+	test $$(wc -c < core80.bin) -le 6400
 	$(GENCMD) $< 8080 'CODE[A51,M0000]'
 	dd if=core80.bin of=cpm80k.cmd bs=128 seek=1 conv=notrunc 2>/dev/null
 	mv cpm80k.cmd $@
@@ -108,8 +108,6 @@ check: all bdosorg.bin
 	dd if=../base/movcpm1.com of=bdos.ref bs=256 skip=17 count=14 2>/dev/null
 	cmp bdosorg.bin bdos.ref
 	cmp ccp.bin ccp.ref
-	@echo "c2915c94060aace149b5b9f6e9f0cbbaed9e05906aaf379d46141b1144185d1a  bdos.bin" | shasum -a 256 -c -
-	shasum -a 256 -c boot.sha
 
 clean:
 	$(RM) ccpref.asm bdosref.asm

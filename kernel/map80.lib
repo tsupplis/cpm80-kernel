@@ -5,8 +5,11 @@ biobase equ dosbase+0e00h
 ; PC services behind the DF32 jump. A selects the service, results return in A.
 pcgate  equ biobase+17*3+4
 pcstub  equ pcgate+15 ; CALLN 82h then RET, after the DF32 and Z802 entries
+pclist  equ 5    ; C = byte, A = 0 sent or FFh on error
+pcrx    equ 039h ; read byte latched by READER service 7
 pcline  equ 03eh ; C = prompt mode, DE = line, HL = console state
 pcuser  equ 03fh ; C = current user for the status row
+cmderr  equ biobase-5 ; nonzero requests batch cancellation on warm boot
 quser   equ biobase-4 ; queue owner while qdrive is nonzero
 cmdmode equ biobase-3 ; CCP owns this byte while calling BDOS 10 via page zero
 coldflg equ biobase-2 ; 1 in the cold-start image until the CCP runs its boot check

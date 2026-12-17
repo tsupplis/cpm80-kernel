@@ -325,7 +325,7 @@ def label_checks(folder):
 
 
 def cached_drive(folder):
-    """Select C once, probe D, then invalidate both labels under the guest."""
+    """Check that raw writes invalidate only the matching mounted drive."""
     configure(folder, 32, second=True)
     disks = [folder / 'hard.img', folder / 'second.img']
     for path in disks:
@@ -362,6 +362,9 @@ def cached_drive(folder):
         c.send('key x')
         screen = c.wait('HD CHECK', prompt=True, timeout=6)
         assert 'HD CHECK OK' in screen, screen
+    for unit, path in enumerate(disks, 0x80):
+        sector = 31 * 68 * 512
+        assert path.read_bytes()[sector:sector+512] == bytes([unit]) + bytes(511)
 
 
 def approve(c, marker, answer='yes', timeout=10):

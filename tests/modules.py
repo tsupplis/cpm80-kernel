@@ -14,6 +14,7 @@ UNITS = {
     'bdos80.hex': ('bdos.asm', 'map80.lib'),
     'v20bios.hex': ('v20bios.asm', 'map80.lib'),
     'cpm80.h86': ('cpm80.a86', 'map80.lib', 'pcio.lib', 'pcdisks.lib'),
+    'pcports.h86': ('pcports.a86', 'pcio.lib'),
     'pcwarm.h86': ('pcwarm.a86', 'pcio.lib'),
     'pchdisk.h86': ('pchdisk.a86', 'pcio.lib'),
     'pcvideo.h86': ('pcvideo.a86', 'pcio.lib'),

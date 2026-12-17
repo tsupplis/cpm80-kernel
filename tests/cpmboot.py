@@ -207,7 +207,7 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
             command('dir')
             wait('CPM      SYS', prompt=True)
         if direct80:
-            # LIST aliases the display. Ctrl-P must leave the cursor in sync.
+            # Printer echo must leave the screen cursor in sync.
             for name in ('+Ctrl p -Ctrl', 'a', 'b', 'Left', 'c', '+Ctrl p -Ctrl'):
                 send('key ' + name + '\nc 20000')
             wait('A>acb', at_cursor=True, timeout=6)
@@ -540,10 +540,13 @@ def check_list_echo():
             c.wait(prompt, at_cursor=True, timeout=6)
             for key in ('+Ctrl p -Ctrl', 'a', 'b', 'Backspace', 'c', '+Ctrl p -Ctrl', 'Return'):
                 c.send('key ' + key + '\nc 28000')
-        screen = c.wait('RESULT=ac!', prompt=True, timeout=6)
+        screen = c.wait('RESULT=ac', prompt=True, timeout=6)
         lines = [row.rstrip() for row in screen.splitlines()[:24]]
         i = lines.index('A>echo80')
-        assert lines[i+1:i+5] == ['PLAIN>ac', 'RESULT=ac', 'EDIT>ac', 'RESULT=ac!'], screen
+        assert lines[i+1:i+5] == ['PLAIN>ac', 'RESULT=ac', 'EDIT>ac', 'RESULT=ac'], screen
+        # The original reader prints accepted keystrokes, the enhanced one
+        # echoes its backspaces and repaint. Direct LIST sends only to LPT1.
+        assert (c.folder / 'printer.txt').read_bytes() == b'abcab\b\ba \bc!'
 
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
@@ -590,6 +593,49 @@ def check_relogin():
             print(f'PASS reset and relogin ({mode})', flush=True)
 
 
+def check_build_outputs():
+    """Failed builds must not leave the previous HEX or COM usable."""
+    def build(c, screen):
+        for line, marker in [('asm80 bad', 'UNDEF'), ('hexcom wrong', 'CHECKSUM ERROR'),
+                             ('asm80 okay', 'END OF ASSEMBLY'), ('hexcom okay', 'RECORDS WRITTEN 01'),
+                             ('asm80 absent', 'NO SOURCE FILE PRESENT'),
+                             ('hexcom missing', 'CANNOT OPEN SOURCE FILE')]:
+            c.command(line)
+            screen = c.wait('A>' + line, prompt=True)
+            assert marker in screen.rsplit('A>' + line, 1)[1], screen
+
+    old_hex = b':03010000C3000039\r\n:00000001FF\r\n\x1a'
+    old_com = bytes(range(210))
+    extra = {'ASM80.COM': (ROOT / 'commands/asm80/asm80.com').read_bytes(),
+             'HEXCOM.COM': (ROOT / 'commands/hexcom/hexcom.com').read_bytes(),
+             'BAD.ASM': b'\tMVI\tA,UNDEF\r\n\tEND\r\n\x1a', 'BAD.HEX': old_hex,
+             'WRONG.HEX': old_hex.replace(b'0039', b'0038'), 'WRONG.COM': old_com,
+             'OKAY.ASM': b'\tORG\t100H\r\n\tDB\t12H\r\n\tEND\r\n\x1a',
+             'OKAY.HEX': old_hex, 'OKAY.COM': old_com,
+             'ABSENT.HEX': old_hex, 'MISSING.COM': old_com}
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        run_case(d, KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20', extra=extra, after=build)
+        subprocess.run([sys.executable, ROOT / 'tools/pack_floppy_order.py', 'untwist',
+                        'boot.img', 'after.img'], cwd=d, check=True, timeout=10)
+        image = (d / 'after.img').read_bytes()
+        names = [bytes(b & 127 for b in image[i+1:i+12])
+                 for i in range(4096, 6144, 32) if image[i] == 0]
+        assert b'BAD     HEX' not in names and b'WRONG   COM' not in names, names
+        assert not any(n[8:] in (b'$HX', b'$CM') for n in names), names
+
+        def read(name):
+            subprocess.run(['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'after.img', '0:' + name,
+                            'out.bin'], cwd=d, check=True, timeout=10)
+            return (d / 'out.bin').read_bytes()
+
+        assert b'UNDEF' in read('bad.prn')
+        assert read('okay.hex').split(b'\x1a')[0] == b':0101000012EC\r\n:0000000000\r\n'
+        assert read('okay.com') == b'\x12'.ljust(128, b'\0')
+        assert read('absent.hex') == old_hex and read('missing.com') == old_com
+        print('PASS ASM80 and HEXCOM failed builds, successful replacements and missing inputs', flush=True)
+
+
 def check_disk_errors():
     """Compare every byte after rejected operations and a writable control."""
     # Set T1 in the default FCB, call BDOS 30, then warm boot.
@@ -600,6 +646,10 @@ def check_disk_errors():
         for name in ('=check.txt', 'c:=check.txt'):
             c.command('ren ' + name)
             c.wait(name.upper() + '?', prompt=True)
+        line = 'ren moved.txt=check.txt extra'
+        c.command(line)
+        screen = c.wait('A>' + line, prompt=True)
+        assert 'CHECK.TXT?' in screen.rsplit('A>' + line, 1)[1], screen
         c.command('protect check.txt')
         c.wait('Bdos Err On A: R/O', at_cursor=True)
         c.send('key Return')
@@ -803,6 +853,7 @@ def main():
     check_list_echo()
     check_relogin()
     check_disk_errors()
+    check_build_outputs()
     check_command_tail()
     check_batch_owner()
     check_profile()

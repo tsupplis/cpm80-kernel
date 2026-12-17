@@ -127,6 +127,7 @@ initialize:
 	; login drive and user. Reset's dollar-file hint is not an exact match.
 	inr a! sta subfcb
 	lda qdrive! ora a! jnz qknown
+	sta cmderr ; no previous queue to cancel on this boot
 	call getuser! sta quser! jmp qreset
 qknown: sta subfcb
 qreset: call qenter
@@ -518,6 +519,8 @@ ccpstart:
         sta cdisk ;clears user code nibble
 	call select ;proper disk is selected, now check sub files
 	if pcport
+	; Consume a failed command once, after restoring the queue drive and owner.
+	lxi h,cmderr! mov a,m! mvi m,0! ora a! cnz del$sub
 	call profile ;cold boot with profile.sub sets up the command
 	endif
 	;check for initial command
@@ -787,6 +790,10 @@ rename:
 	ren1:	xchg! inx h! shld comaddr ;past delimiter
 		;proper delimiter found
 		call fillfcb0! jnz renerr2
+		if pcport
+		; Check the rest before changing the directory.
+		lhld comaddr! xchg! call deblank! ora a! jnz renerr2
+		endif
 		;check for drive conflict
 			pop psw! mov b,a ;previous drive number
 			lxi h,sdisk! mov a,m! ora a! jz ren2

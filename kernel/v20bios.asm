@@ -6,9 +6,9 @@
 	jmp	status
 	jmp	conin
 	jmp	conout
-	jmp	conout	; list echoes to console
-	jmp	conout	; punch echoes to console
-	jmp	conin	; reader uses console
+	jmp	list
+	jmp	punch
+	jmp	reader
 	jmp	home
 	jmp	select
 	jmp	settrk
@@ -65,7 +65,25 @@ conin:	mvi	a,3
 	jmp	native
 conout:	mvi	a,4
 	jmp	native
-listst:	mvi	a,0ffh
+listst:	mvi	a,15
+	jmp	native
+list:	mvi	a,pclist
+	jmp	send
+punch:	mvi	a,6
+send:	call	native
+	ora	a
+	rz
+	sta	cmderr	; report failed output to the CCP before warm boot
+	jmp	0
+reader:	mvi	a,7
+	call	native
+	mov	h,a	; 00 success, FF error or cancellation
+	ora	a
+	mvi	a,1ah	; EOF for byte-only callers
+	jnz	rxret
+	mvi	a,pcrx
+	call	native
+rxret:	mov	l,a
 	ret
 home:	lxi	b,0
 settrk:	mvi	a,10

@@ -449,10 +449,7 @@ SETUP: PROCEDURE;
         CALL CRLF;
         END; ELSE
     IF ROL(FCB(RO),1) THEN
-        DO;
-        CALL PRINT(.('** FILE IS READ/ONLY **$'));
-        CALL CRLF;
-        END; ELSE
+        CALL ABORT(.('** FILE IS READ/ONLY **$')); ELSE
     IF ROL(FCB(SY),1) THEN
         CALL ABORT(.('"SYSTEM" FILE NOT ACCESSIBLE$'));
     CALL SETTYPE(.('BAK'));
@@ -1138,11 +1135,21 @@ EDCOMMAND: /* PAST LXI SP,STACK */
     DO;
         DECLARE I BYTE;
         DECLARE AMBIG BYTE;
+        DECLARE (WORDS, INWORD) BYTE;
+        WORDS, INWORD = 0;
+        DO I = 1 TO BUFF(0);
+            IF BUFF(I) = ' ' OR BUFF(I) = 9 THEN INWORD = FALSE;
+            ELSE DO;
+                IF NOT INWORD THEN WORDS = WORDS + 1;
+                INWORD = TRUE;
+            END;
+        END;
         AMBIG = FALSE;
         DO I = 1 TO 11;
             IF FCB(I) = WHAT THEN AMBIG = TRUE;
         END;
-        IF AMBIG OR (FCB(9) = 'B' AND FCB(10) = 'A' AND FCB(11) = 'K') OR
+        IF WORDS > 2 OR FCB(1) = ' ' OR FCB(17) <> ' ' OR AMBIG OR
+           (FCB(9) = 'B' AND FCB(10) = 'A' AND FCB(11) = 'K') OR
            (FCB(9) = '$' AND FCB(10) = '$' AND FCB(11) = '$') THEN
             DO;
                 CALL PRINT(.('INVALID FILE NAME$'));
@@ -1150,7 +1157,6 @@ EDCOMMAND: /* PAST LXI SP,STACK */
             END;
     END;
     /* GET SOURCE AND DESTINATION DISKS */
-    IF (FCB(1) = ' ') OR (FCB(17) <> ' ') THEN CALL FERR;
     IF (SDISK := FCB(0)) = 0 THEN SDISK = CSELECT; ELSE
         DO; SDISK = SDISK - 1; FCB(0) = 0; /* CLEAR DISK NAME */
         END;
@@ -1318,6 +1324,7 @@ START:
     IF CHAR = 'R' THEN
         DO; DECLARE I BYTE;
         /* READ FROM LIB FILE */
+        RFCB(0) = 0;
         RBP = 1; CALL SETRDMA;
             DO WHILE SCANNING;
             IF RBP > 8 THEN GO TO OVERCOUNT;
@@ -1326,7 +1333,7 @@ START:
         CHAR = ' ';
         IF (FLAG := RBP = 1) THEN /* READ FROM XFER FILE */
             DO;
-            CALL MOVE(8,.XFCB(1),.RFCB(1));
+            CALL MOVE(9,.XFCB,.RFCB);
             CALL CLOSE(.XFCB);
             END; ELSE /* LIB NAME SPECIFIED */
             DO WHILE RBP <= 8;
@@ -1350,7 +1357,10 @@ START:
  
  
     IF SINGLERCOM('Q') THEN
-        DO; CALL DELETE(.DFCB); CALL REBOOT;
+        DO; /* Reading the source may have changed the default drive. */
+        DFCB(0) = DDISK + 1;
+        CALL DELETE(.DFCB);
+        CALL REBOOT;
         END; ELSE
  
  
@@ -1612,6 +1622,8 @@ START:
                 DO; DECLARE I ADDRESS;
                 IF NOT XFERON THEN /* CREATE XFER FILE */
                     DO; CALL XCLEAR;
+                    /* Keep the transfer file on its original drive through H and E. */
+                    XFCB(0) = SDISK + 1;
                     XFERON = TRUE;
                     CALL DELETE(.XFCB); /* OLD VERSION GONE */
                     CALL MAKE(.XFCB);

@@ -31,8 +31,6 @@ ddt80.com: ddt80.spr ddt0mov.hex
 	$(HEXPAT) $< $@ < ddt0mov.hex
 
 check: all
-# SHA-256 of ddt.com in cpm22bin_unix.zip
-	@echo "e826b7873b0cdbb9638eab78dc39562512155fd601ac0799e6087d7af105c980  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in

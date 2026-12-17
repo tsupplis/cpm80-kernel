@@ -88,9 +88,7 @@ roferr:	dw	rofsub	;ro file error subroutine
 ;
 bdose:	;arrive here from user programs
 	if pcport
-	; Save the original function with the low argument byte. Every call
-	; refreshes it, including the first one after an interrupted read.
-	xchg! shld info! mov h,c! shld linfo
+	xchg! shld info ; dispatch restores DE, including the low argument byte
 	lxi h,0! shld aret! shld resel ; clear both resel and fcbdsk
 	else
 	xchg! shld info! xchg ;info=DE, DE=info
@@ -132,7 +130,7 @@ diskf	equ	($-functab)/2	;disk funcs
 	dw	func36,func37,func38,func39		;
 	dw	func40					;
 	if pcport
-	dw batchdrv,resetdrv ; PC batch drive query and CCP disk reset
+	dw batchdrv,resetdrv,failcmd ; PC queue drive, CCP reset, command failure
 	endif
 nfuncs	equ	($-functab)/2
 ;
@@ -227,11 +225,11 @@ conout:
 		;write console character from C
 		push b! call conbrk ;check for screen stop function
 		if pcport
-		; PC CONOUT and LIST preserve BC. Both target the display, so
-		; copying the fallback reader's echo would advance it twice.
+		; Optional echo uses the BIOS status result. Turn off copying on
+		; printer failure instead of warm-booting during keyboard input.
 		pop b! call conoutf
 		lda listcp! ora a! jz compout
-		lda function! cpi 10! cnz listf
+		mvi a,pclist! call pcgate! inr a! sta listcp
 		else
 		pop b! push b ;recall/save character
 		call conoutf ;externally, to console
@@ -468,7 +466,11 @@ func2:	equ	tabout
 func3:
 	;return reader character
 	call readerf
+	if pcport
+	jmp sthl$ret ; H reports failed or cancelled input, A and L carry the byte
+	else
 	jmp sta$ret
+	endif
 ;
 ;func4:	equated to punchf
 	;write punch character
@@ -1967,7 +1969,7 @@ setrandom:
 ;
 	if pcport
 curselect:
-	lda linfo! lxi h,curdsk! cmp m! mov m,a! jnz select
+	mov a,e! lxi h,curdsk! cmp m! mov m,a! jnz select
 current:
 	; Function 37 can log out the selected drive without changing its number.
 	lhld dlog! call drivebit! rnz
@@ -2004,7 +2006,11 @@ reselect:
 	lhld info! mov a,m ;drive select code
 	ani 1$1111b ;non zero is auto drive select
 	dcr a ;drive code normalized to 0..30, or 255
+	if pcport
+	mov e,a ; pass normalized drive directly to curselect
+	else
 	sta linfo ;save drive code
+	endif
 	cpi 30! jnc noselect
 		;auto select function, save curdsk
 		lda curdsk! sta olddsk ;olddsk=curdsk
@@ -2027,6 +2033,9 @@ func12:
 ;	ret ;jmp goback
 ;
 	if pcport
+failcmd:
+	; Function 43 reports a failed command. Only the CCP owns the queue.
+	mvi a,1! sta cmderr! ret
 batchdrv:
 	; Return a zero-based drive. Stock 2.2 returns zero for function 41.
 	lda qdrive! dcr a! jm func25! jmp sta$ret
@@ -2178,7 +2187,12 @@ sthl$ret:
 	ret ;jmp goback
 func32:
 	;set user code
-        lda linfo! cpi 0ffh! jnz setusrcode
+	if pcport
+	mov a,e
+	else
+	lda linfo
+	endif
+	cpi 0ffh! jnz setusrcode
 		;interrogate user code instead
 		lda usrcode! jmp sta$ret ;lret=usrcode	
 ;		ret ;jmp goback
@@ -2238,7 +2252,13 @@ goback:
 		lda fcbdsk! ora a! jz retmon
 		;restore disk number
 		mov m,a ;fcb(0)=fcbdsk
-		lda olddsk! sta linfo! call curselect
+		lda olddsk
+		if pcport
+		mov e,a
+		else
+		sta linfo
+		endif
+		call curselect
 ;
 ;	return from the disk monitor
 retmon:
@@ -2297,9 +2317,8 @@ fcb$copied:
 rmf:	ds	byte	;read mode flag for open$reel
 dirloc:	ds	byte	;directory flag in rename, etc.
 seqio:	ds	byte	;1 if sequential i/o
+	if not pcport
 linfo:	ds	byte	;low(info)
-	if pcport
-function:ds	byte	; entry function, paired with linfo
 	endif
 dminx:	ds	byte	;local for diskwrite
 searchl:ds	byte	;search length
@@ -2332,9 +2351,9 @@ bios	equ	($ and 0ff00h)+100h	;next module
 	if pcport
 	; MAC wraps a negative DS backwards. Let overflow extend the image
 	; so the BDOS slot size check rejects it instead of aliasing CCP state.
-	if $ lt quser
-	ds quser-$
+	if $ lt cmderr
+	ds cmderr-$
 	endif
-	db 0,0,1,0 ; quser, cmdmode, coldflg, qdrive
+	db 0,0,0,1,0 ; cmderr, quser, cmdmode, coldflg, qdrive
 	endif
 	end

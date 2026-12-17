@@ -32,6 +32,7 @@
 /kernel/v20bios.com
 /cpm80-*.img
 /media/cpm80-*.img
+/media/printer.txt
 /disks.zip
 /disks.tmp.zip
 __pycache__/

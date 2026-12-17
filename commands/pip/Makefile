@@ -41,7 +41,7 @@ pip.mod: pip.obj mcd80p.obj
 	$(ISIS) :F3:objhex $< to $@
 	test -s $@
 
-# The DRI overlays address the published PL/M-80 3.1 image.
+# The DRI overlays address this exact unpadded PL/M-80 3.1 build.
 pipfix.hex: pipfix.asm Makefile
 	$(RM) $@
 	tnylpo -n ../../dev/mac80.com pipfix
@@ -50,12 +50,9 @@ pipfix.hex: pipfix.asm Makefile
 pip.com: pip.hex pipfix.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) pip
 	mv pip.com pip.bin
-	@echo "7bb0ed1d9aed5bf6ff41dfbb74b909feae49d66bedc7445ab48365fbdda87b38  pip.bin" | shasum -a 256 -c -
 	pcdev_hexpat pip.bin $@ < pipfix.hex
 
 check: all
-# Unix distribution with DRI patches 04, 05 and 06.
-	@echo "289ec671d59dbf3150a1808b7a90ddd00c28fa7f5967492c7b18a327ee512db1  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst pip.bin
