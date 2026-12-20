@@ -43,7 +43,46 @@ VIDOUT:
 	call	refreshuser
 	endif
 	jmp	word ptr STATE
+	if dual
+; The two terminals share one 80-column text adapter. A ROM can
+; substitute a different mode, so verify both mode and width.
+textmode:
+	mov	ah,0fh
+	int	10h
+	cmp	ax,5003h
+	je	textret
+	cmp	ax,5007h
+textret:
+	ret
+badmode	db	'MP/M-80 requires 80-column text mode.',0
+	endif
 initvideo:
+	if dual
+	call	textmode
+	je	boottext
+	mov	ax,3
+	int	10h
+	call	textmode
+	je	boottext
+	mov	ax,7
+	int	10h
+	call	textmode
+	je	boottext
+	mov	si,offset badmode
+modemsg:
+	lodsb
+	or	al,al
+	jz	modehalt
+	mov	ah,0eh
+	mov	bx,7
+	int	10h
+	jmps	modemsg
+modehalt:
+	sti
+	hlt
+	jmps	modehalt
+	endif
+	if 1-dual
 	mov	ah,0fh
 	int	10h
 	cmp	al,3
@@ -53,6 +92,7 @@ initvideo:
 	mov	cl,3		; Other ROM modes need an 80-column text page.
 	call	VSETMODE1
 	jmps	bootsign
+	endif
 
 ; Continue at the loader's cursor, preserving the boot messages.
 boottext:
@@ -112,17 +152,22 @@ shadow	equ	0800h
 	ret
 
 	if dual
-; DH selects the VT52 context. Only an explicit keyboard selection
-; exchanges the visible page with the inactive console's text buffer.
+; ACTIVE owns the display and keyboard. HIDDEN says which VT52 context
+; is loaded relative to ACTIVE. Keep it across consecutive output calls,
+; including partial escape sequences. A new CALLN has a fresh guest ES.
 multiout:
+	xor	al,al
 	cmp	dh,active
-	je	multifg
+	je	targetvt
+	inc	al
+targetvt:
+	cmp	al,hidden
+	je	samevt
 	push	cx
 	call	backctx
 	pop	cx
-	call	VIDOUT
-	jmp	backctx
-multifg:
+samevt:	mov	ax,shadow
+	mov	es,ax
 	jmp	VIDOUT
 
 romkey	dw	0
@@ -163,23 +208,60 @@ isswitch:
 istag:	ret
 multist:
 	push	dx
+peekkey:
 	mov	ah,1
 	int	16h
-	jz	nomove
+	jz	emptyrom
 	call	isswitch
-	jne	nomove
+	jne	candidate
 	xor	ah,ah
 	int	16h
 	sub	ah,78h
 	cmp	ah,active
-	je	nomove
+	je	peekkey
 	call	exchange
-nomove:	pop	dx
+	jmps	peekkey
+
+; A positive status commits XIOS to a blocking read. Skip unassigned
+; scans and empty expansions here, before promising a character. Keep
+; an in-progress expansion ahead of later input, as in KEYIN.
+candidate:
+	test	al,7fh
+	jnz	ready
+	push	ax
+	call	foreground
+	pop	ax
+	mov	si,word ptr KEYPTR
+	cmp	byte ptr [si],0
+	jne	ready
+	mov	al,ah
+	call	GETPFK
+	jc	discard
+	mov	si,ax
+	cmp	byte ptr [si],0
+	jne	ready
+discard:
+	xor	ah,ah
+	int	16h
+	jmps	peekkey
+ready:	pop	dx
 	cmp	dh,active
-	je	KEYSTAT
+	je	KEYSTAT1
+	jmps	notready
+
+emptyrom:
+	pop	dx
+	cmp	dh,active
+	jne	notready
+	call	foreground
+	mov	si,word ptr KEYPTR
+	cmp	byte ptr [si],0
+	jne	KEYSTAT1
+notready:
 	xor	al,al
 	ret
 	endif
+	if 1-dual
 KEYSTAT:
 	if 1-mpm
 	call	refreshuser
@@ -195,6 +277,7 @@ KEYSTAT:
 	int	16h			; PC ROM BIOS Keyboard Service
 	mov	al,0			; assume not ready
 	jz	KEYSTAT2		; zf set = no key waiting
+	endif
 KEYSTAT1:
 	mov	al,0FFh			; character available
 KEYSTAT2:
@@ -251,6 +334,9 @@ edshape	dw	0
 	endif
 
 KEYIN:
+	if dual
+	call	foreground
+	endif
 	if 1-mpm
 	call	refreshuser
 	endif
@@ -683,15 +769,12 @@ VSETMODE:
 
 VSETMODE1:
 	if dual
-	; A background reset clears its own terminal. The video adapter
-	; and its mode belong to the visible console.
-	cmp	hidden,0
-	je	setadapt
+	; ESC a/x/y reset this terminal only. Keep the adapter mode and
+	; row stride chosen at boot for both the ROM and shadow pages.
 	mov	cx,CURLON
-	mov	CURCUR,cx
-	jmps	resetvt
-setadapt:
+	call	VSETCUR1
 	endif
+	if 1-dual
 	mov	al,cl
 	and	al,7
 	mov	CRTMOD,al
@@ -701,7 +784,7 @@ setadapt:
 	int	10h
 	mov	CRTCOL,ah
 	call	getshape
-resetvt:
+	endif
 	call	VEOSALL
 	call	VBOSON
 	jmp	VPCOMP
@@ -1022,6 +1105,9 @@ editscan db 4bh,1,4dh,6,47h,80h,4fh,81h,48h,17h,50h,0,53h,7,0,0
 	endif
 PFKSCAN	db	'SRQPOMKIHGDCBA@?>=<;'
 
+; Adapter geometry stays outside the per-terminal swap range.
+CRTMOD	db	3
+CRTCOL	db	80
 PFKTABLE	db	'DIR A:',CR,0,'............'	; F1
 	db	'DIR B:',CR,0,'............'	; F2
 	db	'STAT',CR,0,'..............'	; F3
@@ -1111,8 +1197,6 @@ ESCJMP	dw	offset VBOSOFF		; ESC 0 - turn off/clear status line
 KEYPTR	dw	offset KEYBUF
 KEYBUF	db	0
 	rb	20
-CRTMOD	db	3
-CRTCOL	db	80
 CURCUR	dw	0607h
 CURLON	dw	0607h
 CURLOFF	dw	2607h
@@ -1139,6 +1223,7 @@ hidden	db 0			; VT52 currently drawing into RAM
 ; pairs on selection and restore the incoming cursor position and shape.
 exchange:
 	cld
+	call	foreground	; use the visible adapter mode for the page copy
 	mov	ax,shadow
 	mov	es,ax
 	push	ds
@@ -1162,6 +1247,12 @@ swapscr:
 	xor	active,1
 	call	swapvt
 	jmp	VRSTCPT
+
+; Only the foreground console owns the keyboard and its pending PFK.
+foreground:
+	cmp	hidden,0
+	jne	backctx
+	ret
 
 ; Keep the parser, programmable keys and title together. ES continues
 ; to address the inactive text buffer while VIDOUT runs.
