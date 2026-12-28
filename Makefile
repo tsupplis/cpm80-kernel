@@ -1,11 +1,16 @@
-.PHONY: all check clean kernel commands
+.PHONY: all commands kernel media images dist test clean
 all: media
-kernel commands:
-	$(MAKE) -C $@ all
-check: all
-	$(MAKE) -C kernel check
-	$(MAKE) -C commands check
+
+# DFORM owns both boot stages. The kernel consumes them before any tests.
+commands:
+	$(MAKE) -C commands all
+kernel: commands
+	$(MAKE) -C kernel all
+media: kernel
+	$(MAKE) -C media all
+
 clean:
+	$(MAKE) -C tests clean
 	$(MAKE) -C kernel clean
 	$(MAKE) -C commands clean
 	$(MAKE) -C media clean
@@ -14,12 +19,6 @@ clean:
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),cpm80-$(s)-dev.img)
-
-.PHONY: media images dist test test-320 test-720 test-1440
-media: kernel commands
-	$(MAKE) -C kernel cpmboot.sys
-	$(MAKE) -C media
-	@dd if=media/cpm80-320.img bs=4096 count=1 2>/dev/null | cmp - commands/dform/boottrk.bin
 
 images: media
 	$(MAKE) $(OS_IMGS) $(DEV_IMGS)
@@ -36,6 +35,40 @@ dist: images
 	zip -qj disks.tmp.zip media/diskdefs media/cpm80.cfg media/cpm80
 	mv disks.tmp.zip disks.zip
 
-test: test-320
-test-320 test-720 test-1440: test-%: media
-	./media/cpm80 $*
+# Tests may write only to their own scratch directories. Include the
+# reusable kernel disks in the snapshot so a guest cannot modify them.
+SNAPSHOT = find commands kernel -type f ! -path 'commands/*/tests/*' \
+    ! -path 'kernel/tests/work/tmp/*' \
+    \( -name '*.cmd' -o -name '*.com' -o -name '*.hlp' -o -name '*.bin' \
+    -o -name '*.sys' -o -name '*.img' -o -name '*.raw' -o -name '*.cfg' \) \
+    -exec cksum {} + | LC_ALL=C sort
+
+test: kernel
+	@set -e; for file in Makefile $$(find commands kernel media tests -name Makefile ! -path '*/tests/work/*' ! -path 'tests/work/*'); do \
+		grep -Eq '^\.PHONY:.*[[:space:]]test([[:space:]]|$$)' "$$file" && \
+		test "$$(grep -c '^test:' "$$file")" -eq 1 && \
+		! grep -Eq '^(check([-: ]|$$)|test-)' "$$file" || \
+		{ echo "$$file: expected one phony test target"; exit 1; }; \
+	done
+	@bad=$$(find commands kernel media tests tools \( -path '*/tests/work' -o -path 'tests/work' \) -prune -o \
+		\( -type d -name test -o -name '*.py' ! -path 'tools/pack_*.py' ! -name 'test_*.py' \
+		-o -name 'test_*.py' ! -path '*/tests/*' ! -path 'tests/*' \) -print); \
+	test -z "$$bad" || { echo "Use tests/ and prefix Python tests with test_"; echo "$$bad"; exit 1; }
+	@if grep -nE 'cpm80-.*\.img|media/[^ ]*\.img|\$$\(MAKE\).* -C \.\.' \
+	    commands/Makefile commands/*/Makefile commands/*/tests/Makefile kernel/Makefile \
+	    kernel/tests/Makefile tests/Makefile tests/test_*.py commands/*/tests/test_*.py kernel/tests/test_*.py; then \
+		echo "Kernel and command tests must use private disks and prebuilt sibling inputs"; exit 1; \
+	fi
+	@set -e; trap '$(MAKE) -C tests clean || exit 1' EXIT; \
+	before=$$($(SNAPSHOT)); result=0; \
+	$(MAKE) -C kernel test && $(MAKE) -C commands test && \
+	$(MAKE) -C tests all && $(MAKE) -C tests test || result=$$?; \
+	after=$$($(SNAPSHOT)); \
+	if test "$$before" != "$$after"; then \
+		echo "Tests changed a build output or private disk"; \
+		mkdir -p tests/work; printf '%s\n' "$$before" > tests/work/before; \
+		printf '%s\n' "$$after" | diff tests/work/before -; exit 1; \
+	fi; exit $$result
+	@for dir in commands/*/tests/work kernel/tests/work/tmp tests/work; do \
+		test ! -d "$$dir" || { echo "Test left scratch directory $$dir"; exit 1; }; \
+	done

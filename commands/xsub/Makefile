@@ -4,7 +4,7 @@ MAC=$(TNYLPO) -n ../../dev/mac80.com
 RMAC=$(TNYLPO) ../../dev/rmac80.com
 LINK80=$(TNYLPO) ../../dev/link80.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -30,7 +30,12 @@ xsub1.spr: xsub1.rel
 xsub.com: xsub1.spr xsub0.hex
 	$(HEXPAT) $< $@ < xsub0.hex
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	$(TNYLPO) -b ../../xsub.com > output; \
+	grep -Fx 'Xsub Already Present' output
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in

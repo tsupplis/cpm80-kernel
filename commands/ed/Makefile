@@ -1,6 +1,7 @@
+TNYLPO ?= tnylpo
 TOOLS=ed.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -46,7 +47,16 @@ ed.mod: ed.obj edmove.obj mcd80p.obj
 ed.com: ed.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) ed
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf 'ONE\r\nTWO\r\nTHREE\r\nFOUR\r\n' | dd bs=128 conv=sync 2>/dev/null | tr '\000' '\032' > original; \
+	cp original edit.txt; \
+	printf '#A\nB\n2L\n-K\nK\nB\n-B\nB\nE\n' | $(TNYLPO) -b ../../ed.com edit.txt; \
+	printf 'ONE\r\nFOUR\r\n' | dd bs=128 conv=sync 2>/dev/null | tr '\000' '\032' > expected; \
+	cmp expected edit.txt; \
+	cmp original edit.bak
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

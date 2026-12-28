@@ -1,6 +1,7 @@
+TNYLPO ?= tnylpo
 TOOLS=load.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -44,7 +45,14 @@ load.mod: load.obj mcd80.obj
 %.com: %.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf ':030100003E42C9B3\r\n:0000000000\r\n\032' > tiny.hex; \
+	$(TNYLPO) -b ../../load.com tiny; \
+	printf '\076\102\311' | dd bs=128 conv=sync 2>/dev/null > expected; \
+	cmp expected tiny.com
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

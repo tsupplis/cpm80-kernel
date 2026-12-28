@@ -40,3 +40,12 @@ __pycache__/
 /commands/dform/*.h86
 /commands/hdmaint/*.h86
 /commands/hdmaint/hdboot.asm
+
+# Logical media templates
+/media/blank320.tmp
+/media/blank720.tmp
+/media/blank1440.tmp
+/media/cpm80-*.img.tmp
+
+# Private kernel disks and disposable verification output.
+**/tests/work/

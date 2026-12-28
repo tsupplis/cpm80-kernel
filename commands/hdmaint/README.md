@@ -124,6 +124,11 @@ stages run before CP/M-80 starts. The hard disk loader provides the resident
 INT E0h file interface used by CPMBOOT. DFORM installs a separate floppy
 boot track. Both paths load CPM.SYS and support the same selector.
 
-Build with `make check` in this directory. From the repository root run
-`make images`, then `python3 tests/hdmaint.py` for the PCE tests and
-`python3 tests/modules.py` for the isolated build check.
+The build checks the two sector signatures and the lengths of all three
+stages. It concatenates them in MBR, partition boot and loader order.
+`pcdev_bin2asm -m` emits data for ASM80 under the public symbol STAGES.
+
+From the repository root run `make kernel` followed by
+`make -C commands/hdmaint test`. This checks the isolated build and boot
+payload, then runs the PCE cases on disposable copies of the private
+kernel disk. The fault adapter and its diagnostic build stay under `tests/`.

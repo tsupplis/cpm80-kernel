@@ -3,10 +3,38 @@ MAC=$(TNYLPO) -n ../dev/mac80.com
 HEXCOM=pcdev_hexcom
 ASM86 ?= cpm86_asm86
 GENCMD ?= cpm86_gencmd
+DOSCAT ?= doscat
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
-all: cpm80.sys ccp.bin bdos.bin
+WORK = tests/work
+BOOT ?= ../commands/dform/bootsect.bin
+LOADER ?= ../commands/dform/loader.bin
+GEOMETRY ?= ../media/diskdefs
+CONFIG ?= ../media/cpm80.cfg
+TOOLS ?= ../tools
+PYTHON ?= python3
+PRIVATE = $(WORK)/os.img $(WORK)/blank.raw $(WORK)/pce.cfg
+
+all: cpm80.sys cpmboot.sys ccp.bin bdos.bin $(PRIVATE)
+
+# Tests that switch systems start from the blank logical disk. Command
+# suites copy os.img, which contains only the native system as CPM.SYS.
+$(WORK)/blank.raw: $(BOOT) $(LOADER) $(GEOMETRY) Makefile \
+                     $(TOOLS)/pack_floppy_320.py $(TOOLS)/pack_media.py
+	mkdir -p $(WORK)
+	$(PYTHON) -B $(TOOLS)/pack_floppy_320.py $@ --format cpm86-320 --boot $(BOOT) --loader $(LOADER)
+
+$(WORK)/os.img: cpm80.sys $(WORK)/blank.raw $(TOOLS)/pack_floppy_order.py Makefile
+	cp $(WORK)/blank.raw $@.raw
+	cd $(dir $(GEOMETRY)) && cpmcp -T raw -f cpm86-320 "$(CURDIR)/$@.raw" "$(CURDIR)/$<" 0:CPM.SYS
+	$(PYTHON) -B $(TOOLS)/pack_floppy_order.py twist $@.raw $@
+	$(RM) $@.raw
+
+# PCE harnesses attach writable guest copies and the ROM directory.
+$(WORK)/pce.cfg: $(CONFIG) Makefile
+	mkdir -p $(WORK)
+	cp $< $@
 
 %.hex: %.asm Makefile
 	$(RM) $@
@@ -47,14 +75,20 @@ core80.bin: ccp80.bin bdos80.bin v20bios.com v20bios.sym
 	    {print "CBIOS layout exceeds memory or disagrees with map80.lib"; exit 1}}' v20bios.sym
 	cat $(filter-out %.sym,$^) > $@
 
-# Join the separately assembled absolute native modules for GENCMD.
-# Each H86 has its own end record and CP/M EOF padding.
-cpm80k.h86: cpm80.h86 pcports.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86 zcore.h86 ../tools/build_kernel_hex.py
-	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
+# DOSCAT strips each input's CP/M padding. GENCMD expects the seven
+# absolute modules in this order, with just one end record at the end.
+NATIVE = cpm80.h86 pcports.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86 zcore.h86
+cpm80k.h86: $(NATIVE) Makefile
+	$(DOSCAT) $(NATIVE) > cpm80k.hex
+	test "$$(grep -c '^:00000001FF' cpm80k.hex)" -eq $(words $(NATIVE))
+	tr -d '\r' < cpm80k.hex | grep -v '^:00000001FF$$' > $@
+	printf ':00000001FF\n' >> $@
+	$(RM) cpm80k.hex
 
-cpm80.h86 pcports.h86 pcvideo.h86 pchdisk.h86 lineedit.h86 pcwarm.h86: pcio.lib
-
-zcore.h86: pcio.lib map80.lib
+# Require each source even when an old H86 exists. An implicit rule alone
+# can be skipped if its A86 input has disappeared.
+$(NATIVE): %.h86: %.a86 pcio.lib
+zcore.h86: map80.lib
 v20bios.sym: v20bios.hex
 	@test -s $@ || $(MAC) v20bios
 
@@ -90,23 +124,25 @@ ccpimg.hex: ccp.hex Makefile
 # Fill reserved tail bytes to the historical module slot size.
 ccp.bin: ccpimg.com
 bdos.bin: bdos.com
-bdosorg.bin: bdosorg.com
 ccp80.bin: ccp80.com
 bdos80.bin: bdos80.com
 ccp.bin: SLOT = 2048
 ccp80.bin: SLOT = 2304
-bdos.bin bdosorg.bin bdos80.bin: SLOT = 3584
-ccp.bin bdos.bin bdosorg.bin ccp80.bin bdos80.bin:
+bdos.bin bdos80.bin: SLOT = 3584
+ccp.bin bdos.bin ccp80.bin bdos80.bin:
 	test -s $< && test $$(wc -c < $<) -le $(SLOT)
 	dd if=$< of=$@ bs=$(SLOT) conv=sync 2>/dev/null
 
-check: all bdosorg.bin
-	dd if=../base/movcpm1.com of=ccp.ref bs=256 skip=9 count=8 2>/dev/null
-	dd if=../base/movcpm1.com of=bdos.ref bs=256 skip=17 count=14 2>/dev/null
-	cmp bdosorg.bin bdos.ref
-	cmp ccp.bin ccp.ref
+test: all tests/test_layout.py
+	@set -e; for image in $(WORK)/os.img $(WORK)/blank.raw; do \
+		test "$$(wc -c < $$image)" -eq 327680 || { echo "$$image: expected 320 KiB"; exit 1; }; \
+	done
+	$(PYTHON) -B tests/test_layout.py $(NATIVE)
+	@set -e; trap '$(MAKE) -C tests clean || exit 1' EXIT; \
+	$(MAKE) -C tests all; $(MAKE) -C tests test
 
 clean:
+	$(RM) -r $(WORK)
 	$(RM) ccpref.asm bdosref.asm
 	$(RM) ccp80.asm bdos80.asm ccp80.com bdos80.com v20bios.com
 	$(RM) cpm80.sys cpmboot.sys cpm80k.cmd cpmboot.cmd *.bin

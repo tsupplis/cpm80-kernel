@@ -1,7 +1,7 @@
 ASM86 ?= cpm86_asm86
 GENCMD ?= cpm86_gencmd
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: go80.cmd
 
@@ -14,7 +14,7 @@ go80.h86: go80.a86 Makefile
 go80.cmd: go80.h86 Makefile
 	$(GENCMD) $< 8080 'CODE[M80]'
 
-check: go80.cmd
+test: go80.cmd
 	cmdinfo $<
 
 clean:

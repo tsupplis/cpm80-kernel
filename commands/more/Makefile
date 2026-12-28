@@ -1,7 +1,7 @@
 TOOLS=more.com
 TNYLPO=tnylpo
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -46,18 +46,20 @@ more.mod: more.obj cpmio.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 clean:
-	$(RM) more.com *.obj *.lst *.mod *.abs *.hex more.txt wrap.txt
+	$(RM) -r tests/work
+	$(RM) more.com *.obj *.lst *.mod *.abs *.hex
 
-check: all
-	seq 30 | sed 's/^/line /' > more.txt
-	(printf 'x%.0s' $$(seq 160); echo; seq 2 30 | sed 's/^/line /') > wrap.txt
-	printf x | $(TNYLPO) -b more.com more.txt | grep -Fx 'line 30'
-	printf x | $(TNYLPO) -b more.com more.txt | grep -F '[more]'
-	for k in q Q '\003'; do \
-		printf "$$k" | $(TNYLPO) -b more.com more.txt | grep -Fx 'line 23'; \
-		! printf "$$k" | $(TNYLPO) -b more.com more.txt | grep -Fx 'line 24'; \
-	done
-	printf q | $(TNYLPO) -b more.com wrap.txt | grep -Fx 'line 21'
-	! printf q | $(TNYLPO) -b more.com wrap.txt | grep -Fx 'line 22'
-	$(TNYLPO) -b more.com missing.txt | grep -Fx 'File not found'
-	$(RM) more.txt wrap.txt
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	i=1; while test $$i -le 30; do echo "line $$i"; i=$$((i+1)); done > more.txt; \
+	{ printf '%160s\n' ' ' | tr ' ' x; sed '1d' more.txt; } > wrap.txt; \
+	printf x | $(TNYLPO) -b ../../more.com more.txt > output; \
+	grep -Fx 'line 30' output; grep -F '[more]' output; \
+	for key in q Q '\003'; do \
+		printf "$$key" | $(TNYLPO) -b ../../more.com more.txt > output; \
+		grep -Fx 'line 23' output; if grep -Fx 'line 24' output; then exit 1; fi; \
+	done; \
+	printf q | $(TNYLPO) -b ../../more.com wrap.txt > output; \
+	grep -Fx 'line 21' output; if grep -Fx 'line 22' output; then exit 1; fi; \
+	$(TNYLPO) -b ../../more.com missing.txt | grep -Fx 'File not found'

@@ -1,4 +1,4 @@
-"""Boot the distributed launcher with disposable media and Z80-only fixtures."""
+"""Boot the built launcher with disposable media and Z80-only fixtures."""
 import argparse
 from pathlib import Path
 import re
@@ -8,26 +8,21 @@ import tempfile
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tests'))
-from cpmboot import ROOT, attach_roms, guest
+from test_cpmboot import ROOT, PRIVATE, attach_roms, guest
 
 
 def check(folder, ram, foreign):
     def run(*args):
-        subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE)
+        subprocess.run(args, cwd=folder, check=True, stdout=subprocess.PIPE, timeout=30)
     shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
     attach_roms(folder)
     twist = ROOT / 'tools/pack_floppy_order.py'
-    run('python3', twist, 'untwist', ROOT / 'media/cpm80-320.img', 'logical')
-    run('cpmcp', '-f', 'cpm86-320', 'logical', '0:runz80.com', 'packed.com')
-    launcher = (ROOT / 'commands/runz80/runz80.com').read_bytes()
-    packed = (folder / 'packed.com').read_bytes()
-    assert packed.startswith(launcher) and len(packed) - len(launcher) < 128, 'Rebuild images'
+    run(sys.executable, twist, 'untwist', PRIVATE / 'os.img', 'logical')
+    for name in ('runz80', 'pip'):
+        run('cpmcp', '-f', 'cpm86-320', 'logical', ROOT / 'commands' / name / (name + '.com'), '0:')
     for name, target in [('z80args', 'test.zpm'), ('z80fcb', 'names.com')]:
-        source = Path(__file__).with_name(name + '.asm')
-        shutil.copyfile(source, folder / source.name)
-        run('tnylpo', '-n', ROOT / 'commands/asm80/asm80.com', name)
-        run('pcdev_hexcom', name)
-        run('cpmcp', '-f', 'cpm86-320', 'logical', name + '.com', '0:' + target)
+        binary = Path(__file__).parent / 'work' / (name + '.com')
+        run('cpmcp', '-f', 'cpm86-320', 'logical', binary, '0:' + target)
     ver80 = ROOT / 'commands/ver80/ver80.com'
     # CP/M 2.2 copies whole records. Give the source a known final record
     # so a byte comparison includes padding as well as executable bytes.
@@ -51,7 +46,7 @@ def check(folder, ram, foreign):
         run('cpmcp', '-f', 'cpm86-320', 'logical', 'empty.com', '0:empty.com')
     run('python3', twist, 'twist', 'logical', 'os.img')
     cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K',
-                         rf'\g<1>{ram}K', (ROOT / 'media/cpm80.cfg').read_text())
+                         rf'\g<1>{ram}K', (PRIVATE / 'pce.cfg').read_text())
     assert count == 1
     (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="os.img" }\n')
     with guest(folder) as con:

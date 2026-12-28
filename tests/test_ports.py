@@ -9,7 +9,7 @@ import sys
 import tempfile
 import tty
 
-from cpmboot import ROOT, KERNEL, attach_roms, guest
+from test_cpmboot import COMMANDS, ROOT, PRIVATE, WORK, attach_roms, guest
 
 TEXT = b'Line one\t123\r\nLine two\r\n'
 BINARY = bytes([0, 0x1a, 0x80, 0xff])
@@ -65,16 +65,11 @@ def check(folder):
     shutil.copyfile(media / 'diskdefs', folder / 'diskdefs')
     twist = (sys.executable, ROOT / 'tools/pack_floppy_order.py')
     copy = ('cpmcp', '-T', 'raw', '-f', 'cpm86-320')
-    run(*twist, 'untwist', media / 'cpm80-320.img', 'disk')
-    for name, source in [('cpm.sys', KERNEL / 'cpm80.sys'),
-                         ('pip.com', ROOT / 'commands/pip/pip.com')]:
-        run(*copy, 'disk', '0:' + name, name)
-        data = (folder / name).read_bytes()
-        ref = source.read_bytes()
-        assert data.startswith(ref) and len(data) - len(ref) < 128, name
-    shutil.copyfile(ROOT / 'tests/ports.asm', folder / 'ports.asm')
-    run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'ports')
-    run('pcdev_hexcom', 'ports')
+    run(*twist, 'untwist', PRIVATE / 'os.img', 'disk')
+    for command_name in ('pip', 'runz80', 'submit', 'ver80'):
+        binary = COMMANDS / command_name / (command_name + '.com')
+        run(*copy, 'disk', binary, '0:')
+    shutil.copyfile(WORK / 'ports.com', folder / 'ports.com')
     assert (folder / 'ports.com').stat().st_size, 'Empty port test program'
     (folder / 'msg.txt').write_bytes(TEXT + b'\x1aignored')
     original = b'keep this file\r\n'.ljust(128, b'\x1a')
@@ -87,7 +82,7 @@ def check(folder):
         (folder / (name + '.sub')).write_bytes(script.encode('ascii'))
         run(*copy, 'disk', name + '.sub', '0:')
     run(*twist, 'twist', 'disk', 'boot.img')
-    cfg = (media / 'cpm80.cfg').read_text() + '\ndisk { drive=0 type="auto" file="boot.img" }\n'
+    cfg = (PRIVATE / 'pce.cfg').read_text() + '\ndisk { drive=0 type="auto" file="boot.img" }\n'
     paper = folder / 'printer.txt'
     paper.write_bytes(b'previous\r\n')
     (folder / 'test.cfg').write_text(cfg)

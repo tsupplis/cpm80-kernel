@@ -1,7 +1,7 @@
 TOOLS=edix.com
 TNYLPO=tnylpo
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -46,8 +46,12 @@ edix.mod: edix.obj cpmio.obj
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
 clean:
+	$(RM) -r tests/work
 	$(RM) edix.com *.obj *.lst *.mod *.abs *.hex
 
-check: all
-	$(MAKE) -C ../.. cpm80-320.img
-	python3 test/check.py
+KERNEL ?= ../../kernel/tests/work
+test: all $(KERNEL)/os.img $(KERNEL)/pce.cfg tests/test_edix.py tests/test_display.py ../../tests/test_cpmboot.py
+	@set -e; mkdir -p tests/work; trap '$(RM) -r tests/work' EXIT; \
+	export TMPDIR="$(CURDIR)/tests/work" PYTHONOPTIMIZE=0; \
+	python3 -B tests/test_display.py; \
+	python3 -B tests/test_edix.py "$(KERNEL)/os.img"

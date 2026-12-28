@@ -3,7 +3,7 @@ TNYLPO=tnylpo
 ASM80 ?= cpm_asm80
 HEXCOM=pcdev_hexcom
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -16,11 +16,13 @@ cls.hex: cls.asm Makefile
 cls.com: cls.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) cls
 
-check: all
-	printf '\033E' > cls.exp
-	$(TNYLPO) -b cls.com > cls.out
-	cmp cls.exp cls.out
-	$(RM) cls.exp cls.out
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf '\033E' > expected; \
+	$(TNYLPO) -b ../../cls.com > actual; \
+	cmp expected actual
 
 clean:
-	$(RM) $(TOOLS) cls.hex cls.prn cls.exp cls.out
+	$(RM) -r tests/work
+	$(RM) $(TOOLS) cls.hex cls.prn

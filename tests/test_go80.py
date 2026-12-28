@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 import tempfile
 
-from cpmboot import KERNEL, REF, ROOT, guest, run_case
+from test_cpmboot import COMMANDS, KERNEL, REF, guest, run_case
 
 
 def reject(image, message, cpu='v20', user=0, concurrent=False, line='go80'):
@@ -185,19 +185,34 @@ def switch(system, hard=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cpm86', type=Path, default=REF / 'cpm.sys')
-    host = parser.parse_args().cpm86.resolve()
+    parser.add_argument('case')
+    args = parser.parse_args()
+    host = args.cpm86.resolve()
     system = (KERNEL / 'cpm80.sys').read_bytes()
-    command = (ROOT / 'commands/go80/go80.cmd').read_bytes()
-    switch(system, hard=True)
-    switch(system)
-    reject(system, 'Install the warm-boot selector')
-    reject(None, 'CPM80.SYS not found')
-    reject(None, 'CPM80.SYS not found', line='go80 [q]')
-    reject(system, 'CPM80.SYS not found', user=1)
-    reject(system[:-128], 'Invalid or incomplete')
-    reject((REF / 'cpm.sys').read_bytes(), 'Invalid or incomplete')
-    corrupt = bytearray(system)
-    corrupt[128 + 0x1733] ^= 1  # Damage the DF32 signature in the original kernel.
-    reject(corrupt, 'Invalid or incomplete')
-    reject(system, 'GO80 requires an NEC V20/V30', cpu='8088')
-    reject(system, 'GO80 requires a compatible CP/M-86 BIOS', concurrent=True)
+    command = (COMMANDS / 'go80/go80.cmd').read_bytes()
+    if args.case == 'hard':
+        switch(system, hard=True)
+    elif args.case == 'floppy':
+        switch(system)
+    elif args.case == 'standalone':
+        reject(system, 'Install the warm-boot selector')
+    elif args.case == 'missing':
+        reject(None, 'CPM80.SYS not found')
+    elif args.case == 'quiet':
+        reject(None, 'CPM80.SYS not found', line='go80 [q]')
+    elif args.case == 'user':
+        reject(system, 'CPM80.SYS not found', user=1)
+    elif args.case == 'short':
+        reject(system[:-128], 'Invalid or incomplete')
+    elif args.case == 'renamed':
+        reject((REF / 'cpm.sys').read_bytes(), 'Invalid or incomplete')
+    elif args.case == 'signature':
+        corrupt = bytearray(system)
+        corrupt[128 + 0x1733] ^= 1  # Damage DF32 in the disposable kernel.
+        reject(corrupt, 'Invalid or incomplete')
+    elif args.case == '8088':
+        reject(system, 'GO80 requires an NEC V20/V30', cpu='8088')
+    elif args.case == 'concurrent':
+        reject(system, 'GO80 requires a compatible CP/M-86 BIOS', concurrent=True)
+    else:
+        parser.error(f'unknown GO80 case: {args.case}')

@@ -8,18 +8,32 @@
 | [Intel tools](https://github.com/ogdenpm/intel80tools) | PL/M-80 3.1 compiler and ISIS tools for rebuilding the PL/M commands |
 | [pce-286](https://github.com/tsupplis/pce-286) | NEC V20 emulator for interactive boot and regression tests |
 
-The project builds from this checkout alone using the tools listed above. The top-level makefile delegates to `kernel/`, `commands/` and `media/`. Each command has a self-contained makefile with `all`, `check` and `clean`. Outputs are written beside the sources.
+Run Make from the repository root in a terminal. The checkout contains the
+bootstrap programs and reference systems. No sibling checkout is required.
+The build uses GNU Make, Perl, Python 3 for disk packaging, cpmtools and
+the cross-development tools above. TNYLPO runs the CP/M assemblers and
+linker. PL/M commands run under Thames via `isis`. Set `PLM80DIR` to
+the directory containing PL/M-80 3.1 and its overlays if the default
+compiler differs.
 
-```sh
-make
-make check
-make -C commands/ed check
-make clean
-```
+## Targets and ownership
 
-The makefiles use GNU Make and Perl. CP/M assemblers and the linker run under TNYLPO. PL/M commands run under Thames via `isis`. If its default compiler differs, set `PLM80DIR` to the directory containing PL/M-80 3.1 and its overlays.
+| Root target | Prerequisite | What it produces or verifies |
+| --- | --- | --- |
+| `make commands` | Tools, `dev/` and command sources | The 22 command directories build their own programs, HELP80 index and boot components. |
+| `make kernel` | `commands` | `kernel/cpm80.sys`, `kernel/cpmboot.sys`, CCP and BDOS binaries and the private disks below. |
+| `make` or `make media` | `kernel` | OS and development floppies in `media/` for 320, 720 and 1440 KiB. |
+| `make images` | `media` | Copies all six floppies to the root. |
+| `make dist` | `images` | `disks.zip` with the six disks, system files, launcher, configuration, supporting tools and documentation. |
+| `make test` | `kernel` | Runs the kernel, command and integration suites. Requires no release images. |
+| `make clean` | None | Removes generated programs, disks, archive, intermediate and test outputs. |
 
-`make images` copies the six release floppies from `media/` to the root. `make dist` also creates `disks.zip`.
+The root orders builds. Each component has `all`, `test` and `clean` and
+uses the outputs of its prerequisites. Production files stay beside their
+sources. No production binary or release disk takes a test result as input.
+`tools/` contains the packaging programs. `media/` owns the disk definitions,
+machine configuration and ROM location. Set `PCE_ROM_DIR` if the PCE ROMs
+are outside `media/rom/`.
 
 Disk B and the kernel and command builds use `dev/mac80.com` directly.
 This local revision of Digital Research MAC 2.0 displays `CP/M MACRO ASSEM 2.1`.
@@ -29,45 +43,60 @@ keeps the final close at 2CB6h and updates the banner digit at 2CE6h.
 
 DFORM assembles `bootsect.a86` and `loader.a86` in `commands/dform/` and
 appends the generated 4,096-byte `boottrk.bin` to the COM file. The media
-build uses the same two stages. The top-level build compares the first
-track of the 320 KiB image with `boottrk.bin`.
+build and the private kernel disk use those same stages. The release
+test compares the first track of the 320 KiB image with `boottrk.bin`.
 
 ## Verification
 
-Run the module checks from the repository root in a terminal. Each isolated
-kernel build gets one source file, its declared interfaces and the kernel Makefile.
-DFORM builds its boot track from its own sources in a checkout without a kernel directory.
-The 8080 builds also get the project's MAC assembler. HDMAINT builds its own MBR,
-partition boot and loader from the sources in its command directory. The tests
-compare the resulting files byte for byte with the integrated build.
+For a complete build and verification from clean outputs, run
 
 ```sh
+make clean
 make
-make -C kernel check cpmboot.sys
-python3 tests/modules.py
+make test
+make -C media test
 ```
 
-The Makefile selects the historical or PC build explicitly. The PC build uses
-`map80.lib` for guest addresses and `pcio.lib` for native entry points. The
-CBIOS passes both disk table addresses on selection. Its public service stub
-is shared by V20 and Z80 execution. The build rejects movement of either
-service entry or growth of BDOS into the CCP state bytes.
+For development without building release images, start with `make kernel`.
+Run `make test` for the full non-release suite or select one owner below.
+The root also checks test names, disallows release disk paths in the guest
+suites and compares checksums of the built programs and private disks
+before and after testing.
 
-Run these checks after `make images`. They use the included media tools,
-disk definitions and PCE config, and the same ROMs as the visual launcher.
-All guest writes go to disposable copies.
+| Target after `make kernel` | Coverage |
+| --- | --- |
+| `make -C kernel test` | H86 layout and loaded bytes, isolated module builds, and historical CCP and BDOS comparisons against `base/movcpm1.com`. |
+| `make -C commands test` | Every command's local test, including the independent DFORM and HDMAINT builds. |
+| `make -C commands/ed test` | One local command, here the editor and its backup file. |
+| `make -C tests test` | Boot and selector, console, batch, printer, serial and GO80/GO86 integration. Run `make -C tests clean` after invoking this subdirectory directly. |
 
-```sh
-python3 tests/cpmboot.py
-python3 tests/ports.py
-python3 tests/edpip.py
-python3 tests/go80.py
-python3 tests/go86.py
-python3 tests/cpmboot.py --media
-python3 tests/cpmboot.py --dform
-python3 tests/hdmaint.py
-python3 commands/runz80/test/runz80.py
-```
+TNYLPO runs 8080 programs that need only CP/M services. PCE runs the
+V20 kernel, physical device, disk, selector and warm-restart scenarios.
+The Makefiles compile probes, select cases and compare build products.
+The Python harnesses create disposable fixtures and interact with emulators.
+The kernel layout and HDMAINT payload checks also inspect binary structures.
+
+`kernel/tests/work/` holds three reusable outputs of `make kernel`.
+`blank.raw` is the logical 320 KiB disk with boot stages, `os.img` is the
+physical-order disk with `cpm80.sys` installed as `CPM.SYS`, and `pce.cfg`
+is a copy of the machine configuration. Guests write to private copies.
+Tests that select or damage system files start from `blank.raw`.
+`make -C kernel clean` removes these reusable inputs.
+
+Component fixtures belong in `tests/` below their owner. The root `tests/`
+contains integration cases, probes and shared inputs. Test output goes to
+the corresponding `tests/work/`. Parent recipes clean up after success or
+failure, including `kernel/tests/work/tmp/`. Run `make -C media test`
+after `make` for release readback, three OS/development pair boots and
+the 80 KiB RAM run. To boot interactively after `make`, run `./media/cpm80 320`,
+`./media/cpm80 720` or `./media/cpm80 1440`.
+
+The kernel Makefile selects the historical or PC build explicitly.
+The PC build uses `map80.lib` for guest addresses and `pcio.lib` for
+native entry points. The CBIOS passes both disk table addresses on
+selection. Its public service stub is shared by V20 and Z80 execution.
+The build rejects movement of either service entry or growth of BDOS
+into the CCP state bytes.
 
 ### Character devices
 
@@ -88,17 +117,17 @@ The CBIOS, CCP and BDOS bases and the guest TPA are unchanged.
   On warm boot the CCP consumes the flag once and cancels only a previously
   active queue, using its saved drive and owner. PIP still owns its scratch
   file. The BDOS and BIOS never manipulate the queue file themselves.
-- `tests/ports.py` checks the configured printer and serial terminal,
+- `tests/test_ports.py` checks the configured printer and serial terminal,
   direct binary transfers in both modes, PIP framing, cancellation and
   absent devices, including batch cancellation and cross-drive cleanup.
-  `tests/cpmboot.py` checks Ctrl-P and direct LIST against
+  `tests/test_cpmboot.py` checks Ctrl-P and direct LIST against
   the saved printer bytes and the screen.
 
 ### Boot and disk tests
 
-The boot tests use `media/ref/cpm.sys` and `media/ref/ccpm.sys`. CCP/M-86
+The boot tests use `tests/ref/cpm.sys` and `tests/ref/ccpm.sys`. CCP/M-86
 tests use 640 KiB of RAM. Use `--cpm86` to try another CP/M-86 image.
-The [HDMAINT test](tests/hdmaint.py) boots the OS floppy, initializes
+The [HDMAINT test](commands/hdmaint/tests/test_hdmaint.py) boots the OS floppy, initializes
 disposable disks and cold-boots them at 640 KiB. It covers both physical
 units, all three allocation sizes, a foreign partition above the 16-bit
 sector boundary, cancellation, invalid media and both selector choices.
@@ -106,11 +135,22 @@ It also cold-boots a cylinder-zero volume after a boot refresh and tests
 adjacent foreign partitions against a one-sector overlap.
 The tests compare disk bytes across boot refresh, MBR renewal, manual
 relocation and rejected operations. A disposable diagnostic build routes
-VOLUME calls through `tests/hdfail.asm` to simulate failed writes. It
+VOLUME calls through `commands/hdmaint/tests/hdfail.asm` to simulate failed writes. It
 cold-boots a remapped directory after a data zone and spare fail. It also
 checks recovery after loader, MBR bootstrap, activation and label writes. Only the
 unused spare may change after a failed label update. The shipped command
 has no fault injection.
+
+The CP/M-80 BIOS reuses one physical sector for consecutive 128-byte
+records on the same drive and track. Each write still completes before
+returning. Changing direction makes the next read fetch the sector again
+so a verification read checks the disk. Floppy reads retain track read-ahead
+when memory permits.
+
+The floppy PIP test checks that copying four records to one sector needs
+one initial read and four writes. HDCHECK exercises the same sequence on
+cylinder 3 of disposable C: and reads the four records back. The PCE trace
+must show a fresh read followed by three cache hits.
 
 Validation and SELDSK must also agree on checksum-correct malformed labels.
 HDCHECK selects C once, validates D, and repeats both probes with damaged
@@ -120,20 +160,24 @@ force SELDSK to read and reject the damaged label. HDCHECK writes to
 cylinder 31 on both disposable test images, outside their partitions.
 
 The separate optional hard-disk interchange test takes a CP/M-86 pip.cmd and a DR hard-disk image.
-The image must be bootable (created by HDMAINT). When its volume is larger than
+The image must have a bootable, active DR partition. When its volume is larger than
 8 MiB, the test also boots CP/M-80 from it and copies a file above 8 MiB.
 
 ```sh
-python3 tests/cpmboot.py --cpm86 "$CPM86_SYS"
-python3 tests/cpmboot.py --hard "$CPM86_HD_IMAGE" --cpm86 "$CPM86_SYS" --pip86 "$CPM86_PIP"
+make kernel
+make -C tests all
+TMPDIR="$PWD/tests/work" python3 -B tests/test_cpmboot.py --boot direct86 --cpm86 "$CPM86_SYS"
+TMPDIR="$PWD/tests/work" python3 -B tests/test_cpmboot.py --hard "$CPM86_HD_IMAGE" --cpm86 "$CPM86_SYS" --pip86 "$CPM86_PIP"
+make -C tests clean
 ```
 
 ## GO80 and GO86 warm restarts
 
-Build with `make -C kernel cpmboot.sys cpm80.sys` and
-`make -C commands/go80 check`, then `make -C commands/go86 check`.
-The GO80 tests use the local reference
-image by default. Pass `--cpm86 FILE` for another single-user PC build.
+`make test` runs the warm restarts in `tests/Makefile` using the local
+reference systems. The command targets `make -C commands/go80 test` and
+`make -C commands/go86 test` check the CMD header and the unsupported-host
+response respectively. The GO80 integration tests use `tests/ref/cpm.sys`
+by default. The emulator harness accepts `--cpm86 FILE` for another single-user PC build.
 They exercise a floppy warm boot, RAM disk confirmation, interrupt vector
 initialization, and a C: request when the BIOS boots A:. The synthetic
 hard disk has no bootstrap. Test an actual hard-disk restart separately.
@@ -189,7 +233,7 @@ checkout and repeat for the relevant files below. Check local changes with
 | `pcbioexp.a86` keyboard and video from `KEYSTAT` through `VIDCOM1`, tables from `PFKSCAN` through `ESCJMP` | `pcvideo.a86` keeps the VT52 handlers and tables. Mode setup, status row and device routing are local. |
 | `lineedit.lib` from `le_edit` through `rl_copy` | `lineedit.a86` uses the same editing algorithm. Check `ed_put`, `ed_stored` and `ed_prev` together. Keyboard translation lives in `pcvideo.a86`. LIST shares the screen, so the editor echoes each character once. |
 | `bdosexp.a86` and `pcbioexp.a86` at `INITHOOK` | The PC build of `bdos.asm` calls the BIOS services declared in `map80.lib`. Function 10 owns fallback. Function 32 sends user changes to video. |
-| `pcfloppy.lib` and `pcbioexp.a86` at `CHK_CACHE` | `cpm80.a86` uses `fdselect`, `fdchs`, `fdread` and `diskio`. Writes finish synchronously. EXP can defer dirty tracks. |
+| `pcfloppy.lib` and `pcbioexp.a86` at `CHK_CACHE` | `cpm80.a86` uses `fdselect`, `fdchs`, `getrec` and `diskio`. Writes finish synchronously. EXP can defer dirty tracks. |
 | `pcbioexp.a86` at `CHKCPMPAR`, `HD_CAPACITY` and `CALC_PHYSEC_HDD` | `pchdisk.a86` uses `mount`, `capacity` and `translate` with local label checks and 8080 allocation limits. |
 
 Compare `commands/dform/bootsect.a86` and `commands/dform/loader.a86` byte for byte with EXP's

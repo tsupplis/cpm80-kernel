@@ -1,11 +1,12 @@
 """Exercise the native CP/M-80 GO86 gateway on disposable PCE media."""
+import argparse
 from pathlib import Path
 import tempfile
 
-from cpmboot import KERNEL, REF, ROOT, run_case
-from go80 import consumed, hard_disk
+from test_cpmboot import COMMANDS, KERNEL, REF, run_case
+from test_go80 import consumed, hard_disk
 
-COMMAND = (ROOT / 'commands/go86/go86.com').read_bytes()
+COMMAND = (COMMANDS / 'go86/go86.com').read_bytes()
 HOST_ERROR = 'GO86 requires CP/M-80 with warm restart support.'
 SYSTEM = (REF / 'cpm.sys').read_bytes()
 
@@ -43,8 +44,8 @@ def switch(concurrent=False, attributed=()):
     with tempfile.TemporaryDirectory() as tmp:
         run_case(Path(tmp), None, names, '1', 'A>', after=exercise, attributed=attributed,
                  extra={'GO86.COM': COMMAND, 'BEFORE.TXT': b'FROM CP/M-80\r\n\x1a',
-                        'VER80.COM': (ROOT / 'commands/ver80/ver80.com').read_bytes(),
-                        'GO80.CMD': (ROOT / 'commands/go80/go80.cmd').read_bytes()})
+                        'VER80.COM': (COMMANDS / 'ver80/ver80.com').read_bytes(),
+                        'GO80.CMD': (COMMANDS / 'go80/go80.cmd').read_bytes()})
     print(f'PASS user 3 round trip, vectors and rename, CCP/M present={concurrent}, attributes={bool(attributed)}', flush=True)
 
 
@@ -85,17 +86,33 @@ def reject(label, message, files, direct=None, command='go86'):
 
 
 if __name__ == '__main__':
-    switch()
-    switch(concurrent=True)
-    switch(concurrent=True, attributed=(b'CPM80   SYS', b'CPM86   SYS'))
-    wrong_drive()
-    reject('CP/M-86', HOST_ERROR, {'CPM86.SYS': SYSTEM}, REF / 'cpm.sys')
-    reject('RUNZ80', HOST_ERROR, {'RUNZ80.COM': (ROOT / 'commands/runz80/runz80.com').read_bytes(),
-                                  'CPM86.SYS': SYSTEM}, command='runz80 go86.com')
-    reject('missing target', 'CPM86.SYS not found', {})
-    reject('user 1 target', 'CPM86.SYS not found', {'1:CPM86.SYS': SYSTEM})
-    reject('truncated target', 'Invalid or incomplete', {'CPM86.SYS': SYSTEM[:-128]})
-    reject('renamed CP/M-80', 'Invalid or incomplete',
-           {'CPM86.SYS': (KERNEL / 'cpm80.sys').read_bytes()})
-    reject('standalone boot', 'Install the GO86 selector',
-           {'CPM86.SYS': SYSTEM}, KERNEL / 'cpm80.sys')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('case')
+    case = parser.parse_args().case
+    if case == 'switch':
+        switch()
+    elif case == 'concurrent':
+        switch(concurrent=True)
+    elif case == 'attributes':
+        switch(concurrent=True, attributed=(b'CPM80   SYS', b'CPM86   SYS'))
+    elif case == 'drive':
+        wrong_drive()
+    elif case == 'cpm86':
+        reject('CP/M-86', HOST_ERROR, {'CPM86.SYS': SYSTEM}, REF / 'cpm.sys')
+    elif case == 'runz80':
+        files = {'RUNZ80.COM': (COMMANDS / 'runz80/runz80.com').read_bytes(), 'CPM86.SYS': SYSTEM}
+        reject('RUNZ80', HOST_ERROR, files, command='runz80 go86.com')
+    elif case == 'missing':
+        reject('missing target', 'CPM86.SYS not found', {})
+    elif case == 'user':
+        reject('user 1 target', 'CPM86.SYS not found', {'1:CPM86.SYS': SYSTEM})
+    elif case == 'short':
+        reject('truncated target', 'Invalid or incomplete', {'CPM86.SYS': SYSTEM[:-128]})
+    elif case == 'renamed':
+        reject('renamed CP/M-80', 'Invalid or incomplete',
+               {'CPM86.SYS': (KERNEL / 'cpm80.sys').read_bytes()})
+    elif case == 'standalone':
+        reject('standalone boot', 'Install the GO86 selector',
+               {'CPM86.SYS': SYSTEM}, KERNEL / 'cpm80.sys')
+    else:
+        parser.error(f'unknown GO86 case: {case}')

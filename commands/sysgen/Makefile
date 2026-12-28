@@ -2,7 +2,7 @@ TOOLS=sysgen.com
 TNYLPO=tnylpo
 MAC=$(TNYLPO) -n ../../dev/mac80.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -16,7 +16,7 @@ HEXCOM=pcdev_hexcom
 %.com: %.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-check: all sysgen.hex
+test: all sysgen.hex
 	test $$(wc -c < sysgen.com) -eq 934
 
 clean:

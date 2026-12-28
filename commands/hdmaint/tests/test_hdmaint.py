@@ -1,31 +1,36 @@
-"""Drive the released CP/M-80 formatter on disposable PCE disk images."""
+"""Drive the CP/M-80 formatter on disposable PCE disk images."""
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 
-from cpmboot import DFORM, ROOT, attach_roms, guest
+from test_cpmboot import PRIVATE, REF, ROOT, attach_roms, guest
+
+WORK = Path(__file__).parent / 'work'
 
 
 def configure(folder, cylinders, hard=False, second=False, selector=False):
     attach_roms(folder)
-    cfg = (ROOT / 'media/cpm80.cfg').read_text().replace('128K', '640K')
+    cfg = (PRIVATE / 'pce.cfg').read_text().replace('128K', '640K')
     cfg += f'\ndisk {{ drive=128 type="image" file="hard.img" c={cylinders} h=4 s=17 }}\n'
     if second:
         cfg += f'\ndisk {{ drive=129 type="image" file="second.img" c={cylinders} h=4 s=17 }}\n'
     if selector:
         # Put the bundled CP/M-86 kernel on a separate source floppy.
         shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
-        subprocess.run([sys.executable, ROOT / 'tools/pack_media.py', '--size', '320',
-                        '--boot', DFORM / 'bootsect.bin', '--loader', DFORM / 'loader.bin',
-                        'other.img', ROOT / 'media/ref/cpm.sys'], cwd=folder, check=True, timeout=30)
+        shutil.copyfile(PRIVATE / 'blank.raw', folder / 'other.tmp')
+        subprocess.run(['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'other.tmp',
+                        REF / 'cpm.sys', '0:'], cwd=folder, check=True, timeout=30)
+        subprocess.run([sys.executable, ROOT / 'tools/pack_floppy_order.py', 'twist',
+                        'other.tmp', 'other.img'], cwd=folder, check=True, timeout=30)
         cfg += 'disk { drive=1 type="auto" file="other.img" }\n'
     if hard:
         cfg = cfg.replace('boot = 0', 'boot = 128')
     else:
-        shutil.copyfile(ROOT / 'media/cpm80-320.img', folder / 'boot.img')
+        shutil.copyfile(WORK / 'boot.img', folder / 'boot.img')
         cfg += 'disk { drive=0 type="auto" file="boot.img" }\n'
     (folder / 'test.cfg').write_text(cfg)
 
@@ -343,16 +348,15 @@ def cached_drive(folder):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=15, stdout=subprocess.PIPE)
 
-    shutil.copyfile(ROOT / 'tests/hdcheck.asm', folder / 'hdcheck.asm')
+    shutil.copyfile(WORK / 'hdcheck.com', folder / 'hdcheck.com')
     shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
-    run('tnylpo', '-n', ROOT / 'dev/mac80.com', 'hdcheck')
-    run('pcdev_hexcom', 'hdcheck')
     twist = ROOT / 'tools/pack_floppy_order.py'
     run(sys.executable, twist, 'untwist', 'boot.img', 'logical.img')
     run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', 'hdcheck.com', '0:HDCHECK.COM')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     with guest(folder) as c:
         c.wait('CP/M-80 V2.2 U0', prompt=True)
+        c.send('log int 13 1')
         c.command('hdcheck')
         c.wait('LABELS>', at_cursor=True, timeout=6)
         for path in disks:
@@ -362,6 +366,14 @@ def cached_drive(folder):
         c.send('key x')
         screen = c.wait('HD CHECK', prompt=True, timeout=6)
         assert 'HD CHECK OK' in screen, screen
+    # Four synchronous writes share one sector fill. The first subsequent
+    # read must go to the medium, then three reads can use that result.
+    trace = (folder / 'pce.log').read_text(errors='replace')
+    ops = re.findall(r'int 13 \[AX=(\w+) BX=\w+ CX=0301 DX=0080 ', trace)
+    assert ops == ['0201'] + ['0301'] * 4 + ['0201'], f'C: sector I/O {ops}'
+    start = 3 * 68 * 512
+    expected = b''.join(bytes([n]) * 128 for n in range(4))
+    assert disks[0].read_bytes()[start:start+512] == expected, 'C: sector contents'
     for unit, path in enumerate(disks, 0x80):
         sector = 31 * 68 * 512
         assert path.read_bytes()[sector:sector+512] == bytes([unit]) + bytes(511)
@@ -519,25 +531,11 @@ def failure_cases(folder):
     disk = folder / 'hard.img'
     disk.write_bytes(bytes(32 * 68 * 512))
     configure(folder, 32)
-    source = ROOT / 'commands/hdmaint'
 
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=30, stdout=subprocess.PIPE)
 
-    # Keep the real transfer code. Route VOLUME through the diagnostic
-    # adapter in this isolated build only. The released command stays on A.
-    for name in ('Makefile', 'hdmain.obj', 'part.obj', 'hdio.obj', 'hdboot.obj'):
-        shutil.copyfile(source / name, folder / name)
-    shutil.copyfile(ROOT / 'tests/hdfail.asm', folder / 'hdfail.asm')
-    code = (source / 'volume.plm').read_bytes()
-    assert b'hdcall: procedure' in code
-    (folder / 'volume.plm').write_bytes(code.replace(b'hdcall', b'testio'))
-    run('make', 'volume.obj', 'hdfail.obj')
-    run('isis', ':F3:link', 'hdmain.obj,part.obj,volume.obj,hdfail.obj,hdio.obj,hdboot.obj,:F3:plm80.lib',
-        'to', 'fault.mod')
-    run('isis', ':F3:locate', 'fault.mod', 'to', 'fault.abs', 'code(0100h)', 'stacksize(512)')
-    run('isis', ':F3:objhex', 'fault.abs', 'to', 'fault.hex')
-    run('pcdev_hexcom', 'fault')
+    shutil.copyfile(WORK / 'fault.com', folder / 'fault.com')
     shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
     twist = ROOT / 'tools/pack_floppy_order.py'
     run(sys.executable, twist, 'untwist', 'boot.img', 'logical.img')
@@ -660,28 +658,35 @@ def guarded(folder):
     assert disk.read_bytes() == original
 
 
+def payload():
+    """Each linked command must contain exactly one complete boot sequence."""
+    for directory in (Path('..'), WORK / 'isolated'):
+        stages = b''.join((directory / f).read_bytes() for f in ('mbr.bin', 'bootsect.bin', 'loader.bin'))
+        if (directory / 'hdmaint.com').read_bytes().count(stages) != 1:
+            raise SystemExit(f'{directory}/hdmaint.com: missing or duplicate boot payload')
+
+
+CASES = {
+    'refresh': refresh,
+    'cylinder_zero': cylinder_zero,
+    'adjacent': adjacent,
+    'surface': surface,
+    'guarded': guarded,
+    'failure_cases': failure_cases,
+    'small': lambda d: blank(d, 32, 4),
+    'medium': lambda d: blank(d, 256, 5, True),
+    'large': lambda d: blank(d, 1024, 6),
+    'mixed': mixed,
+    'second_drive': second_drive,
+    'label_checks': label_checks,
+    'cached_drive': cached_drive,
+}
+
 if __name__ == '__main__':
-    for test, name in ((refresh, 'boot renewal, independent MBR, active slot, map and cold boot'),
-                       (cylinder_zero, 'cylinder-zero boot refresh, mount, cold boot and invalid starts'),
-                       (adjacent, 'adjacent foreign partitions and one-sector overlap rejection'),
-                       (surface, 'custom placement and surface test within selected bounds'),
-                       (guarded, 'changed MBR and exhausted spare refusal'),
-                       (failure_cases, 'diagnostic bad zone, failed spare, loader, MBR, activation and label rollback')):
+    case = sys.argv[1]
+    if case == 'payload':
+        payload()
+    else:
         with tempfile.TemporaryDirectory() as work:
-            test(Path(work))
-        print('PASS ' + name, flush=True)
-    for cylinders, shift, menu in ((32, 4, False), (256, 5, True), (1024, 6, False)):
-        with tempfile.TemporaryDirectory() as work:
-            blank(Path(work), cylinders, shift, menu)
-        print(f'PASS create, mount, PIP, cold boot, read-only guard ({128 << shift} byte blocks)', flush=True)
-    with tempfile.TemporaryDirectory() as work:
-        mixed(Path(work))
-    print('PASS foreign partition, cancel, create, verify, activate and delete', flush=True)
-    with tempfile.TemporaryDirectory() as work:
-        second_drive(Path(work))
-    print('PASS invalid MBR rejection, second drive isolation and label checksum rejection', flush=True)
-    with tempfile.TemporaryDirectory() as work:
-        label_checks(Path(work))
-    with tempfile.TemporaryDirectory() as work:
-        cached_drive(Path(work))
-    print('PASS fresh label reads and mounted drive isolation', flush=True)
+            CASES[case](Path(work))
+    print(f'PASS HDMAINT {case}', flush=True)

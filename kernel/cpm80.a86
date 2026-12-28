@@ -278,37 +278,26 @@ menuempty:
 	xor	al,al
 	ret
 
-; Synchronous 128-byte transfers. Read-modify-write the physical sector
-; so the other three records survive. No dirty sectors across warm boot.
-; track and record are zero based. dma is a 16-bit guest offset, never
-; a ROM DMA address. Floppy reads use fdread. Writes and hard-disk I/O
-; use a 512-byte resident buffer with four 128-byte records per sector.
-; CP/M gets A=0 on success or A=1 on error, including invalid geometry.
-diskio:	mov	request,al
-	test	drv,80h
-	jnz	romread
+; CP/M requests 128-byte records. Reuse a 512-byte sector across
+; successive writes, but complete every write before returning. A change
+; of direction forces a fresh read so verification checks the medium.
+; Track and record are zero based. DMA is a guest offset, never a ROM
+; address. Hard-disk geometry and remapping are checked by HDCHS.
+diskio:	cmp	al,request
+	je	sameop
+	mov	rddrive,0ffh
+	mov	request,al
+sameop:	test	drv,80h
+	jnz	cached
 	mov	ax,trklimit
 	cmp	track,ax
 	jae	ioerr
 	mov	ax,rectrk
 	cmp	record,ax
 	jae	ioerr
-	cmp	request,13
-	jne	romread
-	call	fdread
+cached:	call	getrec
 	jc	ioerr
-	jmps	copyrec
-romread:
-	mov	rddrive,0ffh	; buffer is also the low-memory read cache
-	mov	ah,2
-	call	sectorio
-	jc	ioerr
-	mov	si,record
-	and	si,3
-	mov	cl,7
-	shl	si,cl
-	add	si,offset buffer
-copyrec:	mov	di,dma
+	mov	di,dma
 	mov	es,bank
 	mov	cx,128
 	cmp	request,14
@@ -329,14 +318,15 @@ writes:	xchg	si,di
 	jc	ioerr
 	xor	al,al
 	ret
-ioerr:	mov	al,1
+ioerr:	mov	rddrive,0ffh	; a failed write leaves uncommitted bytes in buffer
+	mov	al,1
 	ret
 
 ; Return DS:SI at the requested 128-byte record, or carry on error.
 ; The tag covers [rdfirst, rdfirst+rdcount) on one drive and logical
 ; track. Publish it only after a successful transfer. A ROM error on an
 ; unrelated sector in the read-ahead must not fail the requested record.
-fdread:	mov	al,drv
+getrec:	mov	al,drv
 	cmp	al,rddrive
 	jne	rdfill
 	mov	ax,track
@@ -353,6 +343,12 @@ rdhit:	mov	cl,7
 	clc
 	ret
 rdfill:	mov	rddrive,0ffh
+	; Only floppy reads may use the track buffer. For a write,
+	; fill the same resident sector that SECTORIO sends to the ROM.
+	test	drv,80h
+	jnz	rdsmall
+	cmp	request,14
+	je	rdsmall
 	mov	ax,rectrk
 	mov	cl,3
 	shl	ax,cl		; 8 paragraphs per 128-byte CP/M record
@@ -465,6 +461,13 @@ fixed:	sub	al,nfloppy
 	add	di,15
 firsthd:
 	or	al,80h
+	cmp	al,drv
+	jne	hdfresh
+	test	ch,1
+	jnz	hdselect
+hdfresh:
+	mov	rddrive,0ffh	; new login or a change of translation label
+hdselect:
 	mov	dl,al
 	push	dx
 	mov	es,bank
@@ -596,6 +599,7 @@ fdabsent:
 ; CH/CL = cylinder/one-based sector, DH/DL = head/floppy, BX = guest buffer.
 ; Return zero or a ROM disk status in AL. All DMA uses the resident buffer.
 maintenance:
+	mov	rddrive,0ffh	; raw operations bypass logical sector I/O
 	cmp	al,40h
 	je	physical
 	cmp	al,70h
@@ -615,7 +619,6 @@ fdcheck:
 ; Each request carries its geometry. 4xh is the original DF32 ABI,
 ; 5xh and 6xh select 720K and 1440K. The low nibble selects the ROM op.
 fdprofile:
-	mov	rddrive,0ffh
 	mov	di,bx		; caller's buffer
 	mov	ah,al
 	and	ah,0fh
@@ -751,7 +754,7 @@ bank	dw	0
 track	dw	0
 record	dw	0
 dma	dw	80h
-rddrive db	0ffh		; FFh marks an invalid read cache
+rddrive db	0ffh		; FFh marks an invalid cache
 rdtrack dw	0
 rdfirst dw	0
 rdcount dw	0

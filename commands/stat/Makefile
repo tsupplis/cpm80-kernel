@@ -1,6 +1,7 @@
+TNYLPO ?= tnylpo
 TOOLS=stat.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -44,7 +45,12 @@ stat.mod: stat.obj mcd80.obj
 %.com: %.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	$(TNYLPO) -b ../../stat.com > output; \
+	grep -E '^A: R/W, Space: [0-9]+k' output
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

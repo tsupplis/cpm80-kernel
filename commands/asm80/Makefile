@@ -2,7 +2,7 @@ TOOLS=asm80.com
 TNYLPO=tnylpo
 MAC=$(TNYLPO) -n ../../dev/mac80.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -22,7 +22,13 @@ asm80.com: $(addsuffix .hex,$(MODULES))
 	  $(HEXPAT) $$prev.bin $$mod.bin < $$mod.hex; prev=$$mod; done
 	cp as6main.bin $@
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf '\torg 100h\r\n\tmvi a,42h\r\n\tret\r\n\tend\r\n\032' > tiny.asm; \
+	$(TNYLPO) -b ../../asm80.com tiny; \
+	grep -F ':030100003E42C9B3' tiny.hex
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref $(addsuffix .bin,$(MODULES))

@@ -1,6 +1,7 @@
+TNYLPO ?= tnylpo
 TOOLS=submit.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -44,7 +45,15 @@ submit.mod: submit.obj mcd80.obj
 %.com: %.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf 'type file\r\n\032' > batch.sub; \
+	$(TNYLPO) -b ../../submit.com batch; \
+	test "$$(wc -c < '$$$$$$.sub')" -eq 128; \
+	printf '\011TYPE FILE\000' > expected; \
+	dd if='$$$$$$.sub' bs=11 count=1 2>/dev/null | cmp expected -
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

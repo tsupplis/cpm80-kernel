@@ -4,7 +4,7 @@ TOPICS=asm80 cls ddt80 dump ed edix go80 go86 help80 hexcom load pip stat submit
 	dir era ren save type user mac80 rmac80 link80 lib80 sid80
 TNYLPO=tnylpo
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -54,9 +54,21 @@ help80.hlp: help80.com help.dat
 	$(TNYLPO) -n help80.com '[C]'
 	test -s $@
 
-check: all
-	printf '\n' | $(TNYLPO) -n help80.com user | grep -F 'The USER command sets the current user number.'
-	python3 test/help80.py $(TOPICS)
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r tests/work' EXIT; \
+	printf '\n' | $(TNYLPO) -n help80.com user | grep -F 'The USER command sets the current user number.'; \
+	for topic in $(TOPICS); do \
+		printf '\n' | $(TNYLPO) -n help80.com $$topic '[nopage]' > tests/work/page; \
+		heading=$$(sed '/^[[:space:]]*$$/d' tests/work/page | head -n 1 | tr -d '[:space:]'); \
+		test "$$heading" = "$$(echo $$topic | tr '[:lower:]' '[:upper:]')" || { echo "Missing HELP80 page: $$topic"; exit 1; }; \
+		sed '/^[[:space:]]*$$/d' tests/work/page | tail -n 1 | grep -q 'HELP80>'; \
+		if test "$$topic" = pip; then grep -F 'Put [Gn] on the source' tests/work/page; fi; \
+	done; \
+	printf '\n' | $(TNYLPO) -n help80.com pip options '[nopage]' | grep -F 'Read the source from user n'; \
+	printf '\n' | $(TNYLPO) -n help80.com pip examples '[nopage]' > tests/work/examples; \
+	grep -F 'PIP newdraft.txt=oldraft.txt[G0]' tests/work/examples; \
+	if grep -i '>PIP [^=]*\[G' tests/work/examples; then exit 1; fi
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.obj *.abs *.mod *.lst

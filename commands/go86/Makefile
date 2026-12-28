@@ -3,7 +3,7 @@ TNYLPO=tnylpo
 ASM80 ?= cpm_asm80
 HEXCOM=pcdev_hexcom
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -16,7 +16,7 @@ go86.hex: go86.asm Makefile
 go86.com: go86.hex
 	HEXCOM_NO_PAD=1 $(HEXCOM) go86
 
-check: all
+test: all
 	$(TNYLPO) -n go86.com | grep -Fx 'GO86 requires CP/M-80 with warm restart support.'
 
 clean:

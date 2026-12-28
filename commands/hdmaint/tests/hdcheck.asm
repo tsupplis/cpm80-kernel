@@ -10,6 +10,7 @@
 	shld	gate+1
 	call	selc
 	jz	bad
+	call	sector
 	lxi	b,8
 	mvi	a,10
 	call	gate
@@ -49,6 +50,45 @@
 	jnz	bad
 	lxi	d,passed
 	jmp	print
+; Track 12 is cylinder 3, head 0 of this disposable 4-head disk.
+; Write four distinguishable records, then read the same sector back.
+; The host also checks the actual sector and the ROM transfer sequence.
+sector:	lxi	b,12
+	mvi	a,10
+	call	gate
+	lxi	b,80h
+	mvi	a,12
+	call	gate
+	lxi	b,0
+putrec:	mvi	a,11
+	call	gate
+	lxi	h,80h
+fill:	mov	m,c
+	inr	l
+	jnz	fill
+	mvi	a,14
+	call	gate
+	ora	a
+	jnz	bad
+	inr	c
+	mov	a,c
+	cpi	4
+	jnz	putrec
+	lxi	b,0
+getrec:	mvi	a,11
+	call	gate
+	mvi	a,13
+	call	gate
+	ora	a
+	jnz	bad
+	lda	80h
+	cmp	c
+	jnz	bad
+	inr	c
+	mov	a,c
+	cpi	4
+	jnz	getrec
+	ret
 selc:	lxi	b,2
 	lxi	d,0
 select:	call	0

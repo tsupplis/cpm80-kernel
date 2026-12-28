@@ -4,7 +4,7 @@ MAC=$(TNYLPO) -n ../../dev/mac80.com
 RMAC=$(TNYLPO) ../../dev/rmac80.com
 LINK80=$(TNYLPO) ../../dev/link80.com
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
@@ -30,7 +30,13 @@ ddt80.spr: ddt1asm.rel ddt2mon.rel
 ddt80.com: ddt80.spr ddt0mov.hex
 	$(HEXPAT) $< $@ < ddt0mov.hex
 
-check: all
+test: all
+	@set -e; mkdir -p tests/work; trap '$(RM) -r "$(CURDIR)/tests/work"' EXIT; \
+	cd tests/work; \
+	printf 'g0\r' | $(TNYLPO) -b ../../ddt80.com > output; \
+	grep -F 'DDT VERS 2.2' output; \
+	grep -F -- '-g0' output
 
 clean:
+	$(RM) -r tests/work
 	$(RM) $(TOOLS) *.hex *.prn *.sym *.ref *.rel *.spr *.spr.in

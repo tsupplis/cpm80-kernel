@@ -1,8 +1,10 @@
-.PHONY: all clean check
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: hdmaint.com
 
 STAGES=mbr.bin bootsect.bin loader.bin
+H862BIN=pcdev_h862bin
+BIN2ASM=pcdev_bin2asm
 ISIS ?= isis
 PLM80 = :F1:plm80
 ifdef PLM80DIR
@@ -14,13 +16,38 @@ endif
 	cpm86_asm86 $*
 	test -s $@
 
-%.bin: %.h86 bootchk.py
-	python3 bootchk.py normalize $< $*.flat.h86
-	h862bin $*.flat.h86 $@
+# Each absolute JMPF target adds one 17-byte H86 declaration (CRLF).
+# Check the exact records before passing the remaining image to H862BIN.
+mbr.hex: mbr.h86 Makefile
+	printf ':02000085006019\r\n:02000085000079\r\n' > $@
+	dd if=$< bs=17 count=2 | cmp - $@
+	dd if=$< of=$@ bs=17 skip=2
 
-# Link the native boot images as read-only data in the COM code segment.
-hdboot.asm: $(STAGES) bootchk.py
-	python3 bootchk.py pack $@ $(STAGES)
+bootsect.hex: bootsect.h86 Makefile
+	printf ':0200008507C0B2\r\n:02000085302029\r\n' > $@
+	dd if=$< bs=17 count=2 | cmp - $@
+	dd if=$< of=$@ bs=17 skip=2
+
+mbr.bin: mbr.hex
+bootsect.bin: bootsect.hex
+loader.bin: loader.h86
+$(STAGES):
+	$(H862BIN) $< $@
+
+# Publish the three checked stages as one ASM80 code-segment symbol.
+hdboot.bin: $(STAGES) Makefile
+	test "$$(wc -c < mbr.bin)" -eq 512
+	test "$$(wc -c < bootsect.bin)" -eq 512
+	test "$$(wc -c < loader.bin)" -eq 6144
+	test "$$(od -A n -j 510 -t x1 mbr.bin | tr -d ' ')" = 55aa
+	test "$$(od -A n -j 510 -t x1 bootsect.bin | tr -d ' ')" = 55aa
+	cat $(STAGES) > $@
+
+hdboot.asm: hdboot.bin Makefile
+	printf ' name hdboot\n public stages\n cseg\nstages:\n' > $@
+	$(BIN2ASM) -m $< >> $@
+	printf ' end\n' >> $@
+	unix2dos $@
 
 %.obj: %.asm Makefile
 	$(RM) $@
@@ -54,8 +81,10 @@ hdmaint.com: hdmain.hex
 	HEXCOM_NO_PAD=1 pcdev_hexcom hdmain
 	mv hdmain.com $@
 
-check: all
-	python3 bootchk.py check hdmaint.com $(STAGES)
+test: all
+	@set -e; trap '$(MAKE) -C tests clean || exit 1' EXIT; \
+	$(MAKE) -C tests all; $(MAKE) -C tests test
 
 clean:
+	$(RM) -r tests/work
 	$(RM) hdmaint.com *.obj *.lst *.mod *.abs *.hex *.h86 *.bin *.sym hdboot.asm
