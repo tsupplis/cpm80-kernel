@@ -198,8 +198,8 @@ end seek;
 
 /* Eight-column tab stops align with the 80-column wrap boundary. */
 width: procedure(x, c) byte;
-    declare x address, c byte;
-    if c = 9 then return 8 - (low(x) and 7);
+    declare (x, c) byte;
+    if c = 9 then return 8 - (x and 7);
     return 1;
 end width;
 
@@ -667,18 +667,16 @@ save: procedure;
         end;
         if not emit(c) then go to partial;
     end;
-    dma(used) = 26;
-    used = used + 1;
-/* IF CPM86 */
-    exact = used mod 128;
-    if lrbc then call checksum(used);
-/* ENDIF */
-    do while used < 128;
-        dma(used) = 26;
-        used = used + 1;
+    /* The final record always includes a text EOF, even at a boundary. */
+    do i = used to 127;
+        dma(i) = 26;
     end;
 /* IF CPM86 */
-    if not lrbc then
+    if lrbc then do;
+        exact = (used + 1) mod 128;
+        call checksum(used + 1);
+    end;
+    else
 /* ENDIF */
         call checksum(128);
     if mon2(21, .tmp) <> 0 then go to partial;
@@ -817,11 +815,10 @@ copyrange: procedure(cut);
     cliplen = n;
     limit = arena - n;
     hi = arena;
-    do while n > 0;
+    do while hi > limit;
         p = p - 1;
         hi = hi - 1;
         memory(hi) = memory(p);
-        n = n - 1;
     end;
     call seek(caret);
     marking = 0;
@@ -1003,7 +1000,7 @@ end prompt;
  * key can replace it. A following search starts from the selection start.
  */
 search: procedure(d);
-    declare d byte, (p, s, n) address, wrapped byte;
+    declare d byte, (p, n, size) address, wrapped byte;
     if patlen = 0 then do;
         message = .('Ctrl-F to find$');
         return;
@@ -1013,21 +1010,20 @@ search: procedure(d);
     if not exactcase then do i = 0 to patlen - 1;
         typed(i) = fold(pat(i));
     end;
-    s = first;
-    if d then if last > first then s = first + 1;
-    p = s;
-    n = length;
+    p = first;
+    if d then if last > first then p = first + 1;
+    n, size = length;
     wrapped = 0;
     do while n > 0;
         if d then do;
-            if p >= length then do;
+            if p >= size then do;
                 p = 0;
                 wrapped = 1;
             end;
         end;
         else do;
             if p = 0 then do;
-                p = length;
+                p = size;
                 wrapped = 1;
             end;
             p = p - 1;
@@ -1140,9 +1136,12 @@ refresh:
         oldsize = length;
         prevpos = lo;
         /* A VT52 pair, End or Page Down can reuse the painted rows. */
-        motion = key = 0 or key = 26 or key = 10;
+        motion = 1;
+        if key <> 10 then if key <> 0 then do;
+            goal = 255;
+            motion = key = 26;
+        end;
         if key <> 17 then quitting = 0;
-        if key <> 10 then if key <> 0 then goal = 255;
         if key = 17 then do;
             if not dirty or quitting then do;
                 call hide;
