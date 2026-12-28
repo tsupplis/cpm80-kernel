@@ -686,7 +686,13 @@ diocomp:	;check for disk errors
 seekdir:
 	;seek the record containing the current dir entry
 	lhld dcnt ;directory counter to HL
+	if pcport
+	; Four directory slots per record. Shift the 16-bit slot twice.
+	mov a,h! ora a! rar! mov h,a! mov a,l! rar! mov l,a
+	mov a,h! ora a! rar! mov h,a! mov a,l! rar! mov l,a
+	else
 	mvi c,dskshf! call hlrotr ;value to HL
+	endif
 	shld arecord! shld drec ;ready for seek
 	if pcport
 	xra a! sta arechi ;directory records are below 65536
@@ -1021,6 +1027,7 @@ setfwf:
 compcdr:
 	;return cy if cdrmax > dcnt
 	lhld dcnt! xchg ;DE = directory counter
+compde:	; READ$DIR already has DCNT in DE on the PC.
 	lhld cdrmaxa ;HL=.cdrmax
 	mov a,e! sub m ;low(dcnt) - low(cdrmax)
 	inx h ;HL = .cdrmax+1
@@ -1128,6 +1135,17 @@ set$end$dir:
 ;
 read$dir:
 	;read next directory entry, with C=true if initializing
+	if pcport
+	; Return carry at physical end (SET$END$DIR preserves it).
+	; On success leave the slot number in DE for COMPDE.
+	; Four 32-byte entries share a record. Rotate the two low bits of
+	; DCNT into bits 5 and 6 instead of multiplying the slot in a loop.
+	lhld dcnt! inx h! shld dcnt! xchg
+	lhld dirmax! mov a,l! sub e! mov a,h! sbb d! jc set$end$dir
+	mov a,e! rrc! rrc! rrc! ani 060h! sta dptr! rnz
+	push b! call seek$dir! call rd$dir! pop b
+	call checksum! lhld dcnt! xchg! xra a! ret
+	else
 	lhld dirmax! xchg ;in preparation for subtract
 	lhld dcnt! inx h! shld dcnt ;dcnt=dcnt+1
 	;continue while dirmax >= dcnt (dirmax-dcnt no cy)
@@ -1152,6 +1170,7 @@ read$dir:
 		pop b ;recall initialization flag
 		jmp checksum ;checksum the directory elt
 		;ret
+	endif
 ;
 ;
 getallocbit:
@@ -1256,7 +1275,11 @@ initialize:
 	;read directory entries and check for allocated storage
 	initial2:
 		mvi c,true! call read$dir
+	if pcport
+		rc ;physical end of directory
+	else
 		call end$of$dir! rz ;return if end of directory
+	endif
 		;not end of directory, valid entry?
 		call getdptra ;HL = buffa + dptr
 		mvi a,empty! cmp m
@@ -1308,6 +1331,26 @@ searchn:
 	;search for the next directory element, assuming
 	;a previous call on search which sets searcha and
 	;searchl
+	if pcport
+	mvi c,false! call read$dir! jc search$fin
+	; Only a search for a free slot may pass the logical end.
+	call compde
+	lhld searcha! xchg! jc searchnext
+	ldax d! cpi empty! jnz search$fin
+	searchnext:
+		call getdptra
+		lda searchl! ora a! jz endsearch
+		mov c,a! mvi b,0
+		; Compare ordinary bytes first, ignoring the attribute bit.
+		; Only mismatches need the wildcard, S1 and extent rules.
+		searchloop:
+			ldax d! sub m! ani 7fh! jz searchok
+			ldax d! cpi '?'! jz searchok
+			mov a,b! cpi extnum! jc searchn
+			cpi ubytes! jz searchok! jnc searchn
+			; Only EXTNUM remains. Compare ignoring the extent mask.
+			ldax d
+	else
 	mvi c,false! call read$dir ;read next dir element
 	call end$of$dir! jz search$fin ;skip to end if so
 		;not end of directory, scan for match
@@ -1336,6 +1379,7 @@ searchn:
 			sub m! ani 7fh ;mask-out flags/extent modulus
 			jnz searchn ;skip if not matched
 			jmp searchok ;matched character
+	endif
 		searchext:
 			;A has fcb character
 			;attempt an extent # match
@@ -1346,8 +1390,12 @@ searchn:
 			jnz searchn ;skip if no match
 		searchok:
 			;current character matches
+	if pcport
+			inx d! inx h! inr b! dcr c! jnz searchloop
+	else
 			inx d! inx h! inr b! dcr c
 			jmp searchloop
+	endif
 		endsearch:
 			;entire name matches, return dir position
 			lda dcnt! ani dskmsk! sta lret

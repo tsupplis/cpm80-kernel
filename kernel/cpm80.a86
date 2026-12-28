@@ -26,11 +26,16 @@
 	include pcio.lib
 	; The loader fixes CS at 0051h. Physical 5000h is the first byte
 ; above the optional Z80 interpreter. With extra RAM we can
-; use the gap below the 8080 bank for one floppy track. Even an 18-sector
+; use the gap below the 8080 bank for read-ahead. Even an 18-sector
 ; transfer ends below physical 10000h, within one XT DMA page.
 trkseg	equ	0500h
 trkbuf	equ	(trkseg-0051h)*16
+hdspanmax equ	8		; maximum read-ahead, in 512-byte sectors
 	org	2500h
+; Cold initialization and its messages share a sector with the disk
+; buffer. Disk I/O starts only after RUN80. BRKEM, its RETEM return
+; address and every warm-boot path must stay outside the buffer.
+buffer	rb	0		; first byte of this 512-byte region
 entry:	mov	cs:bootdisk,dl
 	cli
 	mov	ax,cs
@@ -80,14 +85,9 @@ memory:	push	ax
 	call	vidinit
 	call	portini
 	mov	ds,bank
-	db	0fh,0ffh,80h	; NEC BRKEM 80h
-	call	pcreset		; RETEM after GO86, otherwise halt
-halt:	sti
-	hlt
-	jmps	halt
-
+	jmp	run80
 stop:	call	puts
-	jmps	halt
+	jmp	halt
 
 ; Give the reason CP/M-80 cannot start, wait for a key and reboot through
 ; the processor reset vector.
@@ -95,6 +95,18 @@ reboot:	call	puts
 	xor	ax,ax
 	int	16h
 	jmpf	cs:dword ptr resetvec
+nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
+resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
+nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
+	rb	512-(offset $-offset buffer)
+
+run80:
+	db	0fh,0ffh,80h	; NEC BRKEM 80h
+	call	pcreset		; RETEM after GO86, otherwise halt
+halt:	sti
+	hlt
+	jmps	halt
+
 puts:	lodsb
 	or	al,al
 	jz	printed
@@ -302,6 +314,15 @@ cached:	call	getrec
 	mov	cx,128
 	cmp	request,14
 	jz	writes
+	; Read a complete record by words unless the DMA offset wraps.
+	; The byte loop wraps DI within the guest bank even at FFFFh.
+	cmp	di,0ff80h
+	ja	rdbytes
+	shr	cx,1
+	rep	movsw
+	xor	al,al
+	ret
+rdbytes:
 	rep	movsb
 	xor	al,al
 	ret
@@ -335,16 +356,30 @@ getrec:	mov	al,drv
 	mov	ax,record
 	sub	ax,rdfirst
 	cmp	ax,rdcount
-	jae	rdfill
+	je	rdnext
+	ja	rdfill
 rdhit:	mov	cl,7
 	shl	ax,cl
 	add	ax,rdaddr
 	mov	si,ax
 	clc
 	ret
+; At the first record beyond a cached range the caller is reading
+; sequentially. The first read after a write always takes the normal path.
+rdnext:	test	drv,80h
+	jz	rdfill
+	cmp	request,13
+	jne	rdfill
+	mov	rddrive,0ffh
+	call	hdahead
+	jc	rdsmall
+	mov	rdaddr,trkbuf
+	mov	dx,record
+	mov	rdfirst,dx
+	jmps	rdpublish
 rdfill:	mov	rddrive,0ffh
-	; Only floppy reads may use the track buffer. For a write,
-	; fill the same resident sector that SECTORIO sends to the ROM.
+	; Writes and nonsequential hard-disk reads use one sector.
+	; Floppy reads can fill a whole side when it fits below the bank.
 	test	drv,80h
 	jnz	rdsmall
 	cmp	request,14
@@ -392,6 +427,61 @@ rdpublish:
 	sub	ax,rdfirst
 	jmp	rdhit
 rdret:	ret
+
+; Try up to eight 512-byte sectors in the optional track buffer.
+; HDCHS validates every sector. Stop before a change of cylinder,
+; head, unit or sector sequence, including any noncontiguous remap.
+; AX returns the record count. On carry, retry the requested sector alone.
+hdahead:
+	cmp	bank,trkseg+hdspanmax*32
+	jb	hdskip
+	mov	ax,track
+	mov	cx,record
+	call	hdchs
+	jc	hdskip
+	push	cx
+	push	dx
+	push	bp
+	mov	bp,4		; verified length in 128-byte records
+hdmore:
+	push	cx
+	push	dx
+	mov	ax,track
+	mov	cx,record
+	add	cx,bp
+	push	bp
+	call	hdchs
+	pop	bp
+	pop	bx
+	pop	si
+	jc	hdspan
+	cmp	dx,bx
+	jne	hdspan
+	inc	si
+	cmp	cx,si
+	jne	hdspan
+	add	bp,4
+	cmp	bp,hdspanmax*4
+	jb	hdmore
+hdspan:
+	mov	ax,bp
+	pop	bp
+	pop	dx
+	pop	cx
+	cmp	ax,8		; use the normal path for a single sector
+	jb	hdskip
+	push	ax
+	shr	al,1
+	shr	al,1
+	mov	ah,2
+	mov	bx,trkbuf
+	push	cs
+	pop	es
+	int	13h
+	pop	ax
+	ret
+hdskip:	stc
+	ret
 
 ; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
 ; Input AH=02h/03h. Derive ROM CHS afresh on each attempt. Carry is
@@ -768,13 +858,6 @@ cyls	dw	40
 trklimit dw	80
 fdtypes	dw	0,0,0,0
 rundpt	rb	11
-; These diagnostics are reachable only before the guest starts.
-; Reuse their space for sector I/O after successful cold start.
-buffer	db	0
-nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
-resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
-nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
-	rb	512-(offset $-offset buffer)
 ; GEND(E)F tables are copied byte for byte from the EXP project. Bind
 ; their three origins consecutively in this kernel's native data area.
 FD160	equ	offset $

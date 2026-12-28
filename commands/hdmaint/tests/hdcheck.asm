@@ -51,7 +51,8 @@
 	lxi	d,passed
 	jmp	print
 ; Track 12 is cylinder 3, head 0 of this disposable 4-head disk.
-; Write four distinguishable records, then read the same sector back.
+; Write four distinguishable records, then read all 68 records on this
+; track. The host seeded the other 16 sectors with their record numbers.
 ; The host also checks the actual sector and the ROM transfer sequence.
 sector:	lxi	b,12
 	mvi	a,10
@@ -86,7 +87,7 @@ getrec:	mvi	a,11
 	jnz	bad
 	inr	c
 	mov	a,c
-	cpi	4
+	cpi	68
 	jnz	getrec
 	ret
 selc:	lxi	b,2

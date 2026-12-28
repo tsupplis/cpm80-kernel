@@ -348,6 +348,13 @@ def cached_drive(folder):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=15, stdout=subprocess.PIPE)
 
+    # Leave the first sector for the guest to write. Each following
+    # record identifies its own position in the two read-ahead transfers.
+    start = 3 * 68 * 512
+    expected = b''.join(bytes([n]) * 128 for n in range(68))
+    with disks[0].open('r+b') as image:
+        image.seek(start + 512)
+        image.write(expected[512:])
     shutil.copyfile(WORK / 'hdcheck.com', folder / 'hdcheck.com')
     shutil.copyfile(ROOT / 'media/diskdefs', folder / 'diskdefs')
     twist = ROOT / 'tools/pack_floppy_order.py'
@@ -371,9 +378,9 @@ def cached_drive(folder):
     trace = (folder / 'pce.log').read_text(errors='replace')
     ops = re.findall(r'int 13 \[AX=(\w+) BX=\w+ CX=0301 DX=0080 ', trace)
     assert ops == ['0201'] + ['0301'] * 4 + ['0201'], f'C: sector I/O {ops}'
-    start = 3 * 68 * 512
-    expected = b''.join(bytes([n]) * 128 for n in range(4))
-    assert disks[0].read_bytes()[start:start+512] == expected, 'C: sector contents'
+    reads = re.findall(r'int 13 \[AX=02(\w\w) BX=\w+ CX=03(\w\w) DX=0080 ', trace)
+    assert reads == [('01', '01'), ('01', '01'), ('08', '02'), ('08', '0A')], f'C: track reads {reads}'
+    assert disks[0].read_bytes()[start:start+len(expected)] == expected, 'C: track contents'
     for unit, path in enumerate(disks, 0x80):
         sector = 31 * 68 * 512
         assert path.read_bytes()[sector:sector+512] == bytes([unit]) + bytes(511)

@@ -40,6 +40,9 @@ $(WORK)/pce.cfg: $(CONFIG) Makefile
 	$(RM) $@
 	$(MAC) $*
 	test -s $@
+	# MAC can exit successfully with undefined symbols and a partial HEX.
+	test -s $*.prn
+	@if grep -E '^[A-Z][[:xdigit:]]{4} ' $*.prn; then echo "$*.prn: MAC assembly errors"; exit 1; fi
 
 # MAC has no conditional symbol definitions. Supply the build choice
 # explicitly for the historical and PC assemblies, independent of ORG.

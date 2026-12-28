@@ -8,7 +8,7 @@ export TEST_COMMANDS = $(abspath $(COMMANDS))
 export TMPDIR = $(CURDIR)/work
 export PYTHONOPTIMIZE = 0
 
-PROBES = edit80 field80 status80 echo80 relogin ports video
+PROBES = edit80 field80 status80 echo80 relogin dirtest ports video
 SYSTEMS = $(KERNEL)/cpm80.sys $(KERNEL)/cpmboot.sys ref/cpm.sys ref/ccpm.sys
 PRIVATE = $(KERNEL)/tests/work/os.img $(KERNEL)/tests/work/blank.raw $(KERNEL)/tests/work/pce.cfg
 PROGRAMS = $(foreach c,asm80 hexcom pip runz80 submit ver80 go86,$(COMMANDS)/$(c)/$(c).com) \
@@ -42,7 +42,7 @@ GO80 = hard floppy standalone missing quiet user short renamed signature 8088 co
 GO86 = switch concurrent attributes drive cpm86 runz80 missing user short renamed standalone
 
 test: all $(SYSTEMS) $(PRIVATE) $(PROGRAMS) test_cpmboot.py test_ports.py test_go80.py test_go86.py
-	@set -e; for case in echo relogin errors copy build tail batch profile; do \
+	@set -e; for case in echo relogin directory errors copy build tail batch profile; do \
 		echo "Testing $$case"; $(PYTHON) -B test_cpmboot.py --case $$case; \
 	done
 	@set -e; for case in $(BOOTS); do \

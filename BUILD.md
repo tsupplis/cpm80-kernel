@@ -141,16 +141,27 @@ checks recovery after loader, MBR bootstrap, activation and label writes. Only t
 unused spare may change after a failed label update. The shipped command
 has no fault injection.
 
-The CP/M-80 BIOS reuses one physical sector for consecutive 128-byte
-records on the same drive and track. Each write still completes before
-returning. Changing direction makes the next read fetch the sector again
-so a verification read checks the disk. Floppy reads retain track read-ahead
-when memory permits.
+The BIOS completes every 128-byte write synchronously. Consecutive
+writes can share a 512-byte sector fill. Changing direction forces a
+fresh read for verification. The sector buffer reuses the 512 bytes
+of cold-start code and messages at offset 2500h after startup.
 
-The floppy PIP test checks that copying four records to one sector needs
-one initial read and four writes. HDCHECK exercises the same sequence on
-cylinder 3 of disposable C: and reads the four records back. The PCE trace
-must show a fresh read followed by three cache hits.
+Floppy reads can fill a track. On a hard disk, a sequential read beyond
+the cached sector can fetch up to eight sectors into the same optional
+buffer at physical 5000h. This requires at least 88 KiB. HDCHS validates
+each sector and the transfer stops at a physical discontinuity or track
+boundary. Low-memory systems and failed read-ahead use single-sector
+reads. The 80 KiB minimum and TPA are unchanged.
+
+The floppy PIP test checks for one initial read and four writes.
+HDCHECK verifies this sequence on cylinder 3 of disposable C: and reads
+the whole track back. The trace must show a fresh read of the written
+sector and two eight-sector reads for the remaining 64 records.
+
+DIRTEST checks Search First and Search Next across directory records,
+including a name with attribute bits. It temporarily hooks SETTRK,
+SETSEC, SETDMA, READ, WRITE and SECTRAN while creating, writing and
+closing a file through BDOS. It restores all six jumps before returning.
 
 Validation and SELDSK must also agree on checksum-correct malformed labels.
 HDCHECK selects C once, validates D, and repeats both probes with damaged

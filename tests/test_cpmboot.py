@@ -499,6 +499,22 @@ def check_relogin():
             print(f'PASS reset and relogin ({mode})', flush=True)
 
 
+def check_directory():
+    """Exercise ordered wildcard results and all six public disk vectors."""
+    def search(c, screen):
+        c.command('dirtest')
+        screen = c.wait('DIRTEST ', prompt=True, timeout=6)
+        assert 'DIRTEST 111111' in screen, f'SETTRK SETSEC SETDMA READ WRITE SECTRAN\n{screen}'
+
+    extra = {'DIRTEST.COM': (WORK / 'dirtest.com').read_bytes()}
+    for n in range(6):
+        extra[f'SCAN{n}.BIN'] = bytes([n]) * 128
+    with tempfile.TemporaryDirectory() as tmp:
+        run_case(Path(tmp), KERNEL / 'cpm80.sys', (), None, 'A>', cpu='v20',
+                 extra=extra, attributed=(b'SCAN3   BIN',), after=search)
+    print('PASS ordered wildcard search, attributes and six BIOS disk vectors', flush=True)
+
+
 def check_build_outputs():
     """Failed builds must not leave the previous HEX or COM usable."""
     def build(c, screen):
@@ -720,6 +736,7 @@ def check_profile():
 CASES = {
     'echo': check_list_echo,
     'relogin': check_relogin,
+    'directory': check_directory,
     'errors': check_disk_errors,
     'copy': check_floppy_copy,
     'build': check_build_outputs,
