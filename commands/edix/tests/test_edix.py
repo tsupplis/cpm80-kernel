@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory() as work:
     (folder / 'scroll.txt').write_bytes(('\r\n'.join(page) + '\x1a').encode())
     run(*copy, 'scroll.txt', '0:SCROLL.TXT')
     (folder / 'plain.txt').write_bytes(b'original\x1a')
+    run(*copy, 'plain.txt', '0:12345678.TXT')
     for name, flag in [('hidden', 's'), ('locked', 'r')]:
         run(*copy, 'plain.txt', '0:' + name + '.txt')
         run('cpmchattr', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
@@ -42,6 +43,37 @@ with tempfile.TemporaryDirectory() as work:
                                      '\ndisk { drive=0 type="auto" file="boot.img" }\n')
     with guest(folder) as console:
         console.wait('A>', prompt=True)
+        # The real CCP truncates long arguments in the default FCB.
+        # An overlong name must not open the existing shorter file.
+        for bad in ('123456789.txt', '12345678.txtx', 'edit.txt clip.txt'):
+            console.command('edix ' + bad)
+            console.wait('USAGE: EDIX filename')
+            console.wait('A>', prompt=True)
+        console.command('edix a:12345678.txt')
+        screen = console.wait('Ctrl-L help')
+        assert screen.startswith('original') and 'EDIX  12345678.TXT' in screen
+
+        def keys(*names):
+            for name in names:
+                console.send('key ' + name + '\nc 350000')
+
+        keys('+Ctrl l -Ctrl')
+        screen = console.wait('Any key to return')
+        assert screen.startswith('EDIX Help') and '^D Ignore case' in screen
+        keys('Esc')
+        assert console.wait('Ctrl-L help').startswith('original')
+        keys('+Ctrl f -Ctrl')
+        console.wait('Find (any case)')
+        keys('Esc')
+        console.wait('Search cancelled')
+        keys('Right', 'Delete')
+        assert console.wait('oiginal').startswith('oiginal')
+        keys('+Ctrl q -Ctrl')
+        console.wait('Unsaved edits')
+        keys('+Ctrl q -Ctrl')
+        console.wait('A>', prompt=True)
+        print('PASS EDIX V20 filename validation, Help, standalone Esc and Del')
+
         console.command('edix edit.txt')
         screen = console.wait('Ctrl-S save')
         assert screen.splitlines()[2].startswith('x'*58 + 'END'), 'wrapped continuation'
@@ -68,10 +100,6 @@ with tempfile.TemporaryDirectory() as work:
         console.command('edix clip.txt')
         screen = console.wait('Ctrl-B select')
         assert screen.splitlines()[23].index('Ctrl-S save') == 22, 'short name status column'
-
-        def keys(*names):
-            for name in names:
-                console.send('key ' + name + '\nc 350000')
 
         keys('Right', 'Right', 'Down', '+Ctrl b -Ctrl', 'Up', '+Ctrl c -Ctrl')
         console.wait('Copied')
@@ -125,7 +153,8 @@ with tempfile.TemporaryDirectory() as work:
         cwd=folder, text=True).lower().splitlines()
     assert any('s' in line.split()[0] for line in directory if line.endswith(' hidden.txt'))
     assert not any(line.endswith(('.$$$', '.bak')) for line in directory)
-    for name, text in [('hidden', b'zoriginal'), ('locked', b'original')]:
+    for name, text in [('hidden', b'zoriginal'), ('locked', b'original'),
+                       ('12345678', b'original')]:
         run(*copy[:-1], 'readback.img', '0:' + name + '.txt', 'actual.txt')
         assert (folder / 'actual.txt').read_bytes().split(b'\x1a')[0] == text
     print('PASS EDIX V20 system attribute, read-only refusal and final line')

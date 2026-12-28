@@ -3,13 +3,15 @@ edix: do;
  * EDIX is a full-screen editor for CP/M-86/80 and the 80-column VT52 console.
  * The editor works in byte offsets. Only the renderer and vertical movement
  * translate those offsets into wrapped display rows and columns.
+ * The CP/M-80 Makefile skips IF CPM86 blocks before running PL/M-80
+ * 3.1. The unfiltered source retains the CP/M-86 file-length support.
  */
 
-/* scd.a86 sets up the stack and jumps here. */
+/* The console adapter enters with a private stack. */
 declare pstart label public;
-declare textrows literally '23';
+declare textrows literally '23', findmax literally '16';
 
-/* BDOS (INT 224) adapters. mon2 returns the BDOS result byte in AL. */
+/* BDOS calls with no result, a byte result or a word result. */
 mon1: procedure(f, a) external;
     declare f byte, a address;
 end mon1;
@@ -22,11 +24,14 @@ mon3: procedure(f, a) address external;
     declare f byte, a address;
 end mon3;
 
-/* Base-page values supplied by CP/M-86. maxb bounds the data segment. */
+/* The default FCB gives the short name. The original argument at 80h
+ * lets us reject names that the CCP silently shortened to fit. */
+declare tailptr address, tail based tailptr(128) byte;
 declare maxb address external, fcb(36) byte external;
 
 /* dest keeps the requested name. BDOS can modify the working FCBs. */
 declare (dest, tmp, backup, active)(36) byte, dma(128) byte;
+declare filename(12) byte;
 
 /*
  * Offsets from .memory partition the arena as follows.
@@ -41,12 +46,14 @@ declare (dest, tmp, backup, active)(36) byte, dma(128) byte;
 declare (lo, hi, limit, top) address;
 declare (dirty, exists, quitting, key, i, used, rc) byte;
 
+/* IF CPM86 */
 /*
  * lrbc is set when BDOS 12 reports a kernel with CP/M 3 exact file lengths
  * (last-record byte count). exact is the byte count of the final record
- * written by save. hasexact selects the record countdown during loading.
+ * written by save. lrbc selects the record countdown during loading.
  */
-declare (lrbc, exact, hasexact) byte, ident address;
+declare (lrbc, exact) byte;
+/* ENDIF */
 
 /*
  * waitfn is the BDOS 6 input request used by get. FFh polls and returns 0
@@ -54,7 +61,7 @@ declare (lrbc, exact, hasexact) byte, ident address;
  * suspend the task instead of spinning. BDOS before 3.0 treats FDh as an
  * output byte, so it is selected only from BDOS 3.0.
  */
-declare waitfn byte;
+declare waitfn byte, ident address;
 
 /* first and last bound the half-open selection from anchor to cursor. */
 declare (message, anchor, cliplen, arena, first, last) address;
@@ -67,15 +74,17 @@ declare (cx, cy, motion, continuation, hidden, showndirty) byte;
 declare stale literally '0fffeh'; /* outside the text arena, distinct from EOF */
 
 /*
- * Search state. pat holds the last accepted pattern, typed the one being
- * entered. exactcase toggles with Ctrl-S inside the Find prompt.
+ * pat and exactcase describe the last accepted search. typed is scratch
+ * space for prompt input and for the folded pattern during a search.
  */
-declare (pat, typed)(40) byte, (patlen, exactcase) byte;
+declare (pat, typed)(findmax) byte, (patlen, exactcase) byte;
+
+/* Keep the preferred display column across short lines. 255 starts a run. */
+declare goal byte;
 
 /* Resolve the selection once per input cycle, in either direction. */
 bounds: procedure;
-    first = lo;
-    last = lo;
+    first, last = lo;
     if marking then do;
         if anchor < lo then first = anchor;
         else last = anchor;
@@ -122,11 +131,23 @@ print: procedure(p);
     end;
 end print;
 
+/* The PC console queues a VT52 pair together. Poll once after Esc so
+ * a bare Esc never waits for the next keystroke. Preserve an unrelated
+ * byte for the next read. Zero denotes a pair, with its suffix in scan. */
+declare (pending, scan) byte;
 get: procedure byte;
     declare c byte;
-    c = 0;
+    c = pending;
+    pending = 0;
     do while c = 0;
         c = mon2(6, waitfn);
+    end;
+    if c = 27 then do;
+        scan = mon2(6, 255);
+        if scan - 'A' < 4 then return 0;
+        if scan - 'H' < 2 then return 0;
+        if scan = 'L' then return 0;
+        pending = scan;
     end;
     return c;
 end get;
@@ -204,7 +225,7 @@ nextrow: procedure(p, paint) address;
                 reverse = selected;
             end;
             if c = 9 then c = ' ';
-            if c < 32 or c >= 127 then c = '?';
+            if c - 32 >= 95 then c = '?';
             do k = 1 to w;
                 call put(c);
             end;
@@ -216,8 +237,8 @@ nextrow: procedure(p, paint) address;
 rowend:
     if reverse then call esc('q');
     /* A selected LF occupies one display cell, even after a full row. */
-    if x = 80 and p = lo then return p;
-    if p < last and p >= first then
+    if x = 80 then if p = lo then return p;
+    if p < last then if p >= first then
         if ch(p) = 10 then do;
             if x = 80 then return p;
             if paint then do;
@@ -227,7 +248,7 @@ rowend:
             end;
             x = x + 1;
         end;
-    if paint and x < 80 then call esc('K');
+    if paint then if x < 80 then call esc('K');
     if p = length then return 0ffffh;
     if ch(p) = 10 then return p + 1;
     return p;
@@ -291,7 +312,7 @@ shiftrows: procedure(fromrow, torow);
 end shiftrows;
 
 status: procedure;
-    declare (n, y) byte;
+    declare y byte;
     if shownmsg = message then do;
         if showndirty <> dirty then do;
             call hide;
@@ -307,33 +328,13 @@ status: procedure;
     showndirty = dirty;
     /* The editor owns 23 text rows and one status row. */
     call atpos(textrows, 0);
-    /* The name field is padded to 12 columns (A1234567.123) and the modified
-       flag always takes two, so the help text starts at a fixed column. */
+    /* 6 columns for EDIX, 12 for the 8.3 name, then the dirty flag. */
     call print(.('EDIX  $'));
-    n = 0;
-    do y = 1 to 8;
-        if dest(y) <> ' ' then do;
-            call put(dest(y));
-            n = n + 1;
-        end;
+    do y = 0 to 11;
+        call put(filename(y));
     end;
-    if dest(9) <> ' ' then do;
-        call put('.');
-        n = n + 1;
-    end;
-    do y = 9 to 11;
-        if dest(y) <> ' ' then do;
-            call put(dest(y));
-            n = n + 1;
-        end;
-    end;
-    do while n < 12;
-        call put(' ');
-        n = n + 1;
-    end;
-    if dirty then call print(.(' *$'));
-    else call print(.('  $'));
-    call print(.('  $'));
+    if dirty then call print(.(' *  $'));
+    else call print(.('    $'));
     call print(message);
     call esc('K');
 end status;
@@ -343,8 +344,10 @@ end status;
 advance: procedure(y, p) address;
     declare y byte, (p, n) address;
     n = visible(y + 1);
-    if p = visible(y) and n <> stale and n > p then
-        if lo < p or lo >= n then return n;
+    if p = visible(y) then if n <> stale then if n > p then do;
+        if lo < p then return n;
+        if lo >= n then return n;
+    end;
     return nextrow(p, 0);
 end advance;
 
@@ -355,20 +358,23 @@ echoend: procedure byte;
     if lo < length then
         if ch(lo) <> 10 then return 0;
     delta = length - oldsize;
-    if delta = 1 and key >= 32 and key < 127 and cx < 79 then do;
+    if delta = 1 then do;
+        if key - 32 >= 95 then return 0;
+        if cx >= 79 then return 0;
         call put(key);
         cx = cx + 1;
     end;
-    else if delta = 0ffffh and (key = 8 or key = 127) and cx > 0 then do;
+    else do;
+        if key <> 8 then return 0;
+        if cx = 0 then return 0;
         /* Removing the last byte of a wrapped row leaves a temporary
          * cursor row. Let draw track it until the cursor moves away. */
-        if lo = visible(cy) and lo <> 0 then
+        if lo = visible(cy) then if lo <> 0 then
             if ch(lo - 1) <> 10 then return 0;
         cx = rowcolumn(visible(cy), lo);
         call atpos(cy, cx);
         call esc('K');
     end;
-    else return 0;
     do y = cy + 1 to textrows;
         if visible(y) = 0ffffh then return 1;
         visible(y) = visible(y) + delta;
@@ -382,22 +388,25 @@ draw: procedure;
     a = first;
     b = last;
     call bounds;
-    if motion and not marking and not continuation and lo >= top and lo < visible(textrows) then do;
-        y = textrows - 1;
-        do while visible(y) > lo;
-            y = y - 1;
+    /* PL/M evaluates both sides of AND. Nested tests let the common
+     * navigation path skip the layout work below. */
+    if motion and not (marking or continuation) then
+        if lo >= top then if lo < visible(textrows) then do;
+            y = textrows - 1;
+            do while visible(y) > lo;
+                y = y - 1;
+            end;
+            x = rowcolumn(visible(y), lo);
+            if x < 80 then do;
+                cy = y;
+                cx = x;
+                call atpos(cy, cx);
+                return;
+            end;
         end;
-        x = rowcolumn(visible(y), lo);
-        if x < 80 then do;
-            cy = y;
-            cx = x;
-            call atpos(cy, cx);
-            return;
-        end;
-    end;
 
-    if showndirty and a = b and not continuation and oldsize <> length then
-        if echoend then return;
+    if showndirty and not continuation then
+        if a = b then if oldsize <> length then if echoend then return;
 
     if motion and marking then do;
         if lo < prevpos then call damage(lo, prevpos);
@@ -405,7 +414,7 @@ draw: procedure;
     end;
     else if oldsize <> length or a <> b or first <> last then do;
         if first < a then a = first;
-        if marking and last > b then b = last;
+        if marking then if last > b then b = last;
         call damage(a, b);
     end;
 
@@ -432,17 +441,18 @@ draw: procedure;
     do y = 0 to textrows - 1;
         if p = caret then cy = y;
         /* A one-row scroll or a split/join can preserve the entire suffix. */
-        if not shifted and y < textrows - 1 and p <> 0ffffh and p <> visible(y) then do;
-            if p = visible(y + 1) then do;
-                call shiftrows(y, textrows - 1);
-                shifted = 1;
-            end;
-            else if p < visible(y) and visible(y) < stale then
-                if nextrow(p, 0) = visible(y) then do;
-                    call shiftrows(textrows - 1, y);
+        if not shifted then if y < textrows - 1 then
+            if p <> 0ffffh then if p <> visible(y) then do;
+                if p = visible(y + 1) then do;
+                    call shiftrows(y, textrows - 1);
                     shifted = 1;
                 end;
-        end;
+                else if p < visible(y) then if visible(y) < stale then
+                    if nextrow(p, 0) = visible(y) then do;
+                        call shiftrows(textrows - 1, y);
+                        shifted = 1;
+                    end;
+            end;
         if p <> visible(y) then do;
             visible(y) = p;
             call hide;
@@ -454,7 +464,7 @@ draw: procedure;
     end;
     visible(textrows) = p;
     continuation = 0;
-    if caret = lo and lo > 0 then
+    if caret = lo then if lo > 0 then
         if ch(lo - 1) <> 10 then do;
             if lo = length then continuation = 1;
             else continuation = ch(lo) = 10;
@@ -481,7 +491,10 @@ end namecopy;
 /* CRC-32 of the disk records, excluding unused bytes on exact-length
  * systems. Keep the loaded revision separate until installation succeeds. */
 declare (sumlo, sumhi, oldlo, oldhi, newlo, newhi) address;
-declare attr(12) byte, sizefcb(36) byte;
+declare attr(12) byte;
+/* IF CPM86 */
+declare sizefcb(36) byte;
+/* ENDIF */
 
 checksum: procedure(n);
     declare (n, j, k, digit) byte;
@@ -504,9 +517,14 @@ end checksum;
 /* scanonly verifies the current disk revision without touching the gap.
  * Continue hashing after a text EOF so changes to later records count. */
 loadfile: procedure(scanonly) byte;
-    declare scanonly byte, (r, j, c, cr, n, ended, zerotail) byte;
+    declare scanonly byte, (r, j, c, cr, ended, zerotail) byte;
+/* IF CPM86 */
+    declare n byte;
+/* ENDIF */
     call namecopy(.active);
+/* IF CPM86 */
     if lrbc then active(32) = 255;
+/* ENDIF */
     r = mon2(15, .active);
     if r = 255 then do;
         if scanonly then return not exists;
@@ -518,7 +536,7 @@ loadfile: procedure(scanonly) byte;
         attr(j) = active(j) and 80h;
     end;
     sumlo, sumhi = 0ffffh;
-    hasexact = lrbc;
+/* IF CPM86 */
     if lrbc then do;
         n = active(32);
         active(32) = 0;
@@ -530,11 +548,13 @@ loadfile: procedure(scanonly) byte;
         if n > 128 then go to badload;
         if n = 0 then n = 128;
     end;
+/* ENDIF */
     ended, zerotail = 0;
     cr = 0;
     do while (r := mon2(20, .active)) = 0;
         used = 128;
-        if hasexact then do;
+/* IF CPM86 */
+        if lrbc then do;
             if (sizefcb(33) or sizefcb(34) or sizefcb(35)) = 0 then go to badload;
             if sizefcb(33) = 0 then do;
                 if sizefcb(34) = 0 then sizefcb(35) = sizefcb(35) - 1;
@@ -543,6 +563,7 @@ loadfile: procedure(scanonly) byte;
             sizefcb(33) = sizefcb(33) - 1;
             if (sizefcb(33) or sizefcb(34) or sizefcb(35)) = 0 then used = n;
         end;
+/* ENDIF */
         call checksum(used);
         if zerotail then go to badload;
         if not (scanonly or ended) then do j = 0 to used - 1;
@@ -559,7 +580,7 @@ loadfile: procedure(scanonly) byte;
                 zerotail = 1;
                 go to nextrecord;
             end;
-            if cr and c <> 10 then do;
+            if cr then if c <> 10 then do;
                 if lo = hi then go to badload;
                 memory(lo) = 13;
                 lo = lo + 1;
@@ -574,10 +595,16 @@ loadfile: procedure(scanonly) byte;
 nextrecord:
     end;
     if r <> 1 then go to badload;
-    if hasexact then
+/* IF CPM86 */
+    if lrbc then
         if (sizefcb(33) or sizefcb(34) or sizefcb(35)) <> 0 then go to badload;
+/* ENDIF */
     if mon2(16, .active) = 255 then return 0;
-    if scanonly then return exists and (sumlo = oldlo) and (sumhi = oldhi);
+    if scanonly then do;
+        if sumlo <> oldlo then return 0;
+        if sumhi <> oldhi then return 0;
+        return exists;
+    end;
     oldlo = sumlo;
     oldhi = sumhi;
     if cr then do;
@@ -626,7 +653,8 @@ save: procedure;
     call move(3, .('$$$'), .tmp(9));
     call namecopy(.backup);
     call move(3, .('BAK'), .backup(9));
-    if mon2(17, .tmp) <> 255 or mon2(17, .backup) <> 255 then go to busy;
+    if mon2(17, .tmp) <> 255 then go to busy;
+    if mon2(17, .backup) <> 255 then go to busy;
     if mon2(22, .tmp) = 255 then go to failed;
     used = 0;
     sumlo, sumhi = 0ffffh;
@@ -641,24 +669,30 @@ save: procedure;
     end;
     dma(used) = 26;
     used = used + 1;
+/* IF CPM86 */
     exact = used mod 128;
     if lrbc then call checksum(used);
+/* ENDIF */
     do while used < 128;
         dma(used) = 26;
         used = used + 1;
     end;
-    if not lrbc then call checksum(128);
+/* IF CPM86 */
+    if not lrbc then
+/* ENDIF */
+        call checksum(128);
     if mon2(21, .tmp) <> 0 then go to partial;
     newlo = sumlo;
     newhi = sumhi;
     if mon2(16, .tmp) = 255 then go to failed;
 
+/* IF CPM86 */
     /*
      * Record the exact length: F_ATTRIB with F6' set and the used byte count
      * of the last record in FCB byte 32 (0 means the record is full).
      * The file is reopened and closed first so BDOS holds its directory state.
      */
-    if lrbc and exact <> 0 then do;
+    if lrbc then if exact <> 0 then do;
         call namecopy(.active);
         call move(3, .('$$$'), .active(9));
         if mon2(15, .active) = 255 then go to failed;
@@ -667,6 +701,7 @@ save: procedure;
         active(32) = exact;
         if mon2(30, .active) = 255 then go to failed;
     end;
+/* ENDIF */
 
     /* Check again with our completed scratch file in place, before
      * touching the destination. A conflicting save retains the edit buffer. */
@@ -674,7 +709,7 @@ save: procedure;
         rc = mon2(19, .tmp);
         go to conflict;
     end;
-    if exists and attr(9) <> 0 then do;
+    if exists then if attr(9) <> 0 then do;
         rc = mon2(19, .tmp);
         go to readonly;
     end;
@@ -693,9 +728,9 @@ save: procedure;
     end;
     call move(12, .dest, .tmp(16));
     if exists then do;
-        do i = 1 to 4;
-            tmp(16+i) = tmp(16+i) or attr(i);
-        end;
+        /* The backup name already carries F1-F4. The destination
+         * extension is different, so set its SYS bit separately. */
+        call move(4, .backup(1), .tmp(17));
         tmp(26) = tmp(26) or attr(10);
     end;
     if mon2(23, .tmp) = 255 then do;
@@ -718,11 +753,11 @@ save: procedure;
     return;
 
 readonly:
-    message = .('Read-only file - save refused$');
+    message = .('Read-only file$');
     return;
 
 conflict:
-    message = .('Disk file changed or unreadable - save refused$');
+    message = .('File changed or unreadable$');
     return;
 
 partial:
@@ -730,11 +765,11 @@ partial:
     rc = mon2(19, .tmp);
 
 failed:
-    message = .('Save failed - inspect disk files$');
+    message = .('Save failed - check disk$');
     return;
 
 busy:
-    message = .('Save refused - temporary or backup name occupied$');
+    message = .('Temp or backup exists$');
 end save;
 
 /* Reverse a half-open range of packed text bytes in place. */
@@ -758,13 +793,13 @@ copyrange: procedure(cut);
     declare cut byte, (n, caret, p, size) address;
     n = last - first;
     if n = 0 then do;
-        message = .('Select text with Ctrl-B and arrows$');
+        message = .('Ctrl-B then move$');
         return;
     end;
     size = length;
     caret = lo;
-    if not cut and n > arena - size then do;
-        message = .('Clipboard needs more memory$');
+    if not cut then if n > arena - size then do;
+        message = .('Clipboard full$');
         return;
     end;
     call seek(size);
@@ -800,7 +835,7 @@ end copyrange;
  * Check capacity including the reclaimed selection before changing the gap.
  */
 replace: procedure(n, fromclip, c);
-    declare (n, p) address, (fromclip, c) byte;
+    declare n address, (fromclip, c) byte;
     if n > (hi - lo) + (last - first) then do;
         message = .('Buffer full$');
         return;
@@ -808,12 +843,8 @@ replace: procedure(n, fromclip, c);
     call seek(first);
     hi = hi + (last - first);
     if fromclip then do;
-        p = 0;
-        do while p < n;
-            memory(lo) = memory(limit + p);
-            lo = lo + 1;
-            p = p + 1;
-        end;
+        call move(n, .memory(limit), .memory(lo));
+        lo = lo + n;
     end;
     else if n <> 0 then do;
         memory(lo) = c;
@@ -829,10 +860,12 @@ end replace;
  * possible. Stop before a tab that crosses that column or at the file LF.
  */
 vertical: procedure(d, rows);
-    declare (d, rows, x, goal, w, c) byte, (p, n, prev) address;
+    declare (d, rows, x, w, c) byte, (p, n, prev) address;
     p = visible(cy);
-    goal = cx;
-    /* The displayed neighbours already account for wrapping and tabs. */
+    if goal = 255 then goal = cx;
+    /* One key can move up to a screenful. Moving up, scan each
+     * logical line once with a trailing pointer at the desired row.
+     * An already visible neighbour costs no scan. */
     if rows = 1 then do;
         if d then do;
             n = visible(cy + 1);
@@ -844,21 +877,21 @@ vertical: procedure(d, rows);
             go to place;
         end;
     end;
-    do while rows > 0;
-        if d then do;
-            n = nextrow(p, 0);
-            if n = 0ffffh then go to place;
-        end;
-        else do;
-            if p = 0 then go to place;
-            prev = beginline(p - 1);
-            n = prev;
-            do while (prev := nextrow(n, 0)) < p;
-                n = prev;
-            end;
-        end;
+    if d then do while rows > 0;
+        n = nextrow(p, 0);
+        if n = 0ffffh then go to place;
         p = n;
         rows = rows - 1;
+    end;
+    else do while rows > 0;
+        if p = 0 then go to place;
+        prev, n = beginline(p - 1);
+        do while prev < p;
+            if rows > 0 then rows = rows - 1;
+            else n = nextrow(n, 0);
+            prev = nextrow(prev, 0);
+        end;
+        p = n;
     end;
 
 place:
@@ -879,23 +912,22 @@ end vertical;
 /* Fold ASCII lower case to upper case for case-insensitive comparison. */
 fold: procedure(c) byte;
     declare c byte;
-    if c >= 'a' and c <= 'z' then return c - 32;
+    /* BYTE arithmetic wraps below 'a', so one comparison checks both ends. */
+    if c - 'a' < 26 then return c - 32;
     return c;
 end fold;
 
 /* True when the pattern occurs at logical offset p. */
 matchat: procedure(p) byte;
-    declare p address, (k, a, b) byte;
+    declare p address, (k, a) byte;
     if p + patlen > length then return 0;
     k = 0;
     do while k < patlen;
         a = ch(p + k);
-        b = pat(k);
-        if exactcase = 0 then do;
-            a = fold(a);
-            b = fold(b);
+        if exactcase then do;
+            if a <> pat(k) then return 0;
         end;
-        if a <> b then return 0;
+        else if fold(a) <> typed(k) then return 0;
         k = k + 1;
     end;
     return 1;
@@ -903,11 +935,14 @@ end matchat;
 
 /*
  * Read a search string on the status line. Ctrl-S toggles case matching,
- * Enter accepts (an empty string keeps the previous pattern), Ctrl-G or
- * Ctrl-Q cancels. Escape pairs from the cursor keys are swallowed.
+ * Enter accepts (an empty string keeps the previous pattern), Esc or
+ * Ctrl-Q cancels. The cursor keys return zero and are ignored.
  */
 prompt: procedure byte;
-    declare (c, k, n) byte;
+    declare (c, k, n, mode) byte;
+    /* A cancelled prompt must leave repeat search unchanged. */
+    mode = exactcase;
+    if key = 4 then mode = 0;  /* Ctrl-D ignores case. */
     n = 0;
     shownmsg = 0;
     /* Only a case change alters the prompt prefix. Echo edits in place. */
@@ -915,7 +950,7 @@ repaint:
     call hide;
     call atpos(textrows, 0);
     call print(.('Find $'));
-    if exactcase then call print(.('(exact case): $'));
+    if mode then call print(.('(exact case): $'));
     else call print(.('(any case): $'));
     k = 0;
     do while k < n;
@@ -926,16 +961,22 @@ repaint:
     call show;
     do while 1;
         c = get;
-        if c = 13 then do;
+        if c = 27 then return 0;
+        if c = 17 then return 0;
+        if n > findmax then do;
+            /* Drain an overlong paste without accepting its prefix. */
+            if c = 13 then return 0;
+        end;
+        else if c = 13 then do;
+            exactcase = mode;
             if n <> 0 then do;
                 call move(n, .typed, .pat);
                 patlen = n;
             end;
             return 1;
         end;
-        else if c = 7 or c = 17 then return 0;
         else if c = 19 then do;
-            exactcase = exactcase xor 1;
+            mode = not mode;
             go to repaint;
         end;
         else if c = 8 or c = 127 then do;
@@ -945,11 +986,13 @@ repaint:
                 call esc('K');
             end;
         end;
-        else if c = 27 then c = get;
-        else if c >= 32 and c < 127 and n < 40 then do;
-            typed(n) = c;
+        else if c - 32 < 95 then do;
+            if n = findmax then call print(.('  Max 16 - Enter cancels$'));
+            else do;
+                typed(n) = c;
+                call put(c);
+            end;
             n = n + 1;
-            call put(c);
         end;
     end;
 end prompt;
@@ -962,13 +1005,16 @@ end prompt;
 search: procedure(d);
     declare d byte, (p, s, n) address, wrapped byte;
     if patlen = 0 then do;
-        message = .('No search text - Ctrl-F$');
+        message = .('Ctrl-F to find$');
         return;
     end;
-    s = first;
-    if d then do;
-        if last > first then s = first + 1;
+    /* The literal pattern survives prompt cancellation. Fold it once,
+     * reusing the input buffer until the next prompt. */
+    if not exactcase then do i = 0 to patlen - 1;
+        typed(i) = fold(pat(i));
     end;
+    s = first;
+    if d then if last > first then s = first + 1;
     p = s;
     n = length;
     wrapped = 0;
@@ -1001,14 +1047,50 @@ search: procedure(d);
 end search;
 
 pstart:
-    /* Copy the drive and 8.3 name from the CCP-provided FCB. */
+    /* Reject wildcards and the scratch names reserved by save. */
     call move(12, .fcb, .dest);
-    if dest(1) = ' ' or fcb(16) <> 0 or fcb(17) <> ' ' then go to invalid;
+    if dest(1) = ' ' then go to invalid;
+    if dest(9) = '$' then if dest(10) = '$' then if dest(11) = '$' then go to invalid;
+    if dest(9) = 'B' then if dest(10) = 'A' then if dest(11) = 'K' then go to invalid;
+    /* Format the FCB once for the status line and compare the entire
+     * argument with it. An extra letter must never alias a shorter file. */
+    used = 0;
     do i = 1 to 11;
-        if dest(i) = '?' then go to invalid;
+        key = dest(i);
+        if key = '?' then go to invalid;
+        if key <> ' ' then do;
+            if i = 9 then do;
+                filename(used) = '.';
+                used = used + 1;
+            end;
+            filename(used) = key;
+            used = used + 1;
+        end;
     end;
-    if dest(9) = '$' and dest(10) = '$' and dest(11) = '$' then go to invalid;
-    if dest(9) = 'B' and dest(10) = 'A' and dest(11) = 'K' then go to invalid;
+    /* used is the formatted length. rc counts matching name bytes,
+     * excluding the drive prefix and the CCP's surrounding blanks. */
+    tailptr = 80h;
+    rc = 0;
+    do i = 1 to tail(0);
+        key = fold(tail(i));
+        if key <> ' ' then do;
+            if dest(0) <> 0 then if rc = 0 then do;
+                if key <> '@' + dest(0) then go to invalid;
+                i = i + 1;
+                if i >= tail(0) then go to invalid;
+                if tail(i) <> ':' then go to invalid;
+                i = i + 1;
+                key = fold(tail(i));
+            end;
+            if rc >= used then go to invalid;
+            if key <> filename(rc) then go to invalid;
+            rc = rc + 1;
+        end;
+    end;
+    if rc <> used then go to invalid;
+    do i = used to 11;
+        filename(i) = ' ';
+    end;
     do i = 12 to 35;
         dest(i) = 0;
     end;
@@ -1020,23 +1102,20 @@ pstart:
      * DOS Plus (family 0, 41h), keeps exact file lengths. Other systems use
      * 128-byte records.
      */
-    lrbc = 0;
     waitfn = 255;
     ident = mon3(12, 0);
     if low(ident) >= 30h then waitfn = 253;
-    if shr(high(ident), 4) = 1 then do;
-        if ((high(ident) and 0fh) = 4 or (high(ident) and 0fh) = 6)
-            and low(ident) >= 31h then lrbc = 1;
-        if (high(ident) and 0fh) = 0 and low(ident) = 41h then lrbc = 1;
-    end;
+/* IF CPM86 */
+    lrbc = 0;
+    if low(ident) >= 31h then
+        if (high(ident) and 0fdh) = 14h then lrbc = 1;
+    if ident = 1041h then lrbc = 1;
+/* ENDIF */
 
     /* Install a private DMA buffer and size the text arena at startup. */
     call mon1(26, .dma);
-    limit = maxb - .memory;
-    arena = limit;
-    hi = limit;
-    lo = 0;
-    cliplen = 0;
+    hi, arena, limit = maxb - .memory;
+    lo, cliplen = 0;
     marking = 0;
     if not loadfile(0) then do;
         call print(.('Cannot load complete file$'));
@@ -1044,12 +1123,12 @@ pstart:
     end;
     call seek(0);
     top = 0;
-    dirty = 0;
-    quitting = 0;
-    patlen = 0;
-    exactcase = 0;
-    message = .('Ctrl-S save  Ctrl-Q quit  Ctrl-B select  Ctrl-F find$');
-    motion, hidden, showndirty, continuation = 0;
+    dirty, quitting, patlen, exactcase, pending, hidden, showndirty = 0;
+    goal = 255;
+    message = .('Ctrl-S save  Ctrl-Q quit  Ctrl-B select  Ctrl-L help$');
+refresh:
+    /* Both startup and Help return to an unpainted text window. */
+    motion, continuation = 0;
     shownmsg, first, last = 0;
     oldsize = length;
     do i = 0 to textrows;
@@ -1060,8 +1139,10 @@ pstart:
         key = get;
         oldsize = length;
         prevpos = lo;
-        motion = key = 27 or key = 26 or key = 10;
+        /* A VT52 pair, End or Page Down can reuse the painted rows. */
+        motion = key = 0 or key = 26 or key = 10;
         if key <> 17 then quitting = 0;
+        if key <> 10 then if key <> 0 then goal = 255;
         if key = 17 then do;
             if not dirty or quitting then do;
                 call hide;
@@ -1070,17 +1151,33 @@ pstart:
                 go to finish;
             end;
             quitting = 1;
-            message = .('Unsaved edits - Ctrl-Q again to discard$');
+            message = .('Unsaved edits - Ctrl-Q to discard$');
         end;
-        else if key = 2 then do;
+        else if key = 12 then do;
+            call hide;
+            call esc('E');
+            call print(.('EDIX Help   ^ = Ctrl',13,10,13,10,
+                '^S Save   ^Q Quit twice to discard',13,10,
+                'Arrows   Home/End   PgUp/PgDn',13,10,
+                'Backspace deletes left, Del at cursor',13,10,13,10,
+                '^B Mark   Esc Clear   ^C Copy   ^X Cut   ^V Paste',13,10,
+                '^F Find (16 max)   ^D Ignore case',13,10,
+                '^N Next   ^P Previous',13,10,
+                'In Find: ^S Case   Esc/^Q Cancel',13,10,13,10,
+                'Any key to return$'));
+            call show;
+            key = get;
+            go to refresh;
+        end;
+        else if key = 2 or key = 27 then do;
             if marking then do;
                 marking = 0;
                 message = .('Selection cleared$');
             end;
-            else do;
+            else if key = 2 then do;
                 marking = 1;
                 anchor = lo;
-                message = .('Select with arrows; Ctrl-C copy, Ctrl-X cut$');
+                message = .('Ctrl-C copy  Ctrl-X cut$');
             end;
         end;
         else if key = 3 or key = 24 then call copyrange(key = 24);
@@ -1089,32 +1186,36 @@ pstart:
             else call replace(cliplen, 1, 0);
         end;
         else if key = 19 then call save;
-        else if key = 6 then do;
+        else if key = 6 or key = 4 then do;
             if prompt then call search(1);
             else message = .('Search cancelled$');
         end;
         else if key = 14 then call search(1);
         else if key = 16 then call search(0);
-        else if key = 27 then do;
-            /* The console sends VT52 escape pairs for these movement keys. */
-            key = get;
-            if key = 'A' then call vertical(0, 1);
-            if key = 'B' then call vertical(1, 1);
-            if key = 'C' and lo < length then call seek(lo + 1);
-            if key = 'D' and lo > 0 then call seek(lo - 1);
-            if key = 'H' then call seek(beginline(lo));
-            if key = 'I' then call vertical(0, textrows);
+        else if key = 0 then do;
+            if scan > 'B' then if scan <> 'I' then goal = 255;
+            if scan <= 'B' then call vertical(scan = 'B', 1);
+            if scan = 'C' then if lo < length then call seek(lo + 1);
+            if scan = 'D' then if lo > 0 then call seek(lo - 1);
+            if scan = 'H' then call seek(beginline(lo));
+            if scan = 'I' then call vertical(0, textrows);
         end;
         /* The console sends Ctrl-Z for End and LF for Page Down. */
         else if key = 26 then call seek(endline(lo));
         else if key = 10 then call vertical(1, textrows);
         else if key = 8 or key = 127 then do;
             if first <> last then call replace(0, 0, 0);
-            else if lo > 0 then do;
-                marking = 0;
-                lo = lo - 1;
-                dirty = 1;
-                if top > lo then top = lo;
+            else if key = 8 then do;
+                if lo > 0 then do;
+                    lo = lo - 1;
+                    if top > lo then top = lo;
+                    marking = 0;
+                    dirty = 1;
+                end;
+            end;
+            else if hi < limit then do;
+                last = lo + 1;
+                call replace(0, 0, 0);
             end;
         end;
         else if key = 13 or key = 9 or key >= 32 then do;

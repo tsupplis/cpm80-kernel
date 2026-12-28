@@ -14,12 +14,21 @@ export ISIS_F4 := $(PLM80DIR)
 PLM80 = :F4:plm80
 endif
 
-%.obj: %.plm Makefile
+# PL/M-80 3.1 compiles both branches of a constant IF. Strip only the
+# 86-specific blocks and retain source line numbers for diagnostics.
+.INTERMEDIATE: ed80.plm edix.hex
+ed80.plm: edix.plm Makefile
+	awk '$$0 == "/* IF CPM86 */" { if (skip) exit 1; skip = 1 } \
+	     $$0 == "/* ENDIF */" { if (!skip) exit 1; skip = 0; print ""; next } \
+	     { print (skip ? "" : $$0) } END { if (skip) exit 1 }' $< > $@ || \
+	     { echo "$<: unbalanced CPM86 markers" >&2; exit 1; }
+
+edix.obj: ed80.plm Makefile
 	$(RM) $@
-	$(ISIS) $(PLM80) $< optimize debug 'workfiles(:F0:,:F0:)'
+	$(ISIS) $(PLM80) $< optimize debug 'object($@)' 'print(edix.lst)' 'workfiles(:F0:,:F0:)'
 	test -s $@
-	grep -Eiq 'PL/M-?80.*V3\.1' $*.lst
-	grep -Eiq '^[[:space:]]*0 PROGRAM ERROR' $*.lst
+	grep -Eiq 'PL/M-?80.*V3\.1' edix.lst
+	grep -Eiq '^[[:space:]]*0 PROGRAM ERROR' edix.lst
 
 cpmio.obj: cpmio.asm Makefile
 	$(RM) $@
@@ -42,12 +51,14 @@ edix.mod: edix.obj cpmio.obj
 	$(ISIS) :F3:objhex $< to $@
 	test -s $@
 
-%.com: %.hex
-	HEXCOM_NO_PAD=1 $(HEXCOM) $*
+edix.com: edix.hex
+	HEXCOM_NO_PAD=1 $(HEXCOM) edix
+	test -s $@
+	@test "$$(wc -c < $@)" -le 8717 || { echo "$@ exceeds 8717 bytes" >&2; exit 1; }
 
 clean:
 	$(RM) -r tests/work
-	$(RM) edix.com *.obj *.lst *.mod *.abs *.hex
+	$(RM) edix.com ed80.plm *.obj *.lst *.mod *.abs *.hex
 
 KERNEL ?= ../../kernel/tests/work
 test: all $(KERNEL)/os.img $(KERNEL)/pce.cfg tests/test_edix.py tests/test_display.py ../../tests/test_cpmboot.py

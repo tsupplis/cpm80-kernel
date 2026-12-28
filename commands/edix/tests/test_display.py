@@ -5,15 +5,21 @@ import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
 
-# Full repaints hide and restore the cursor. Plain navigation uses ESC Y
-# alone, so even an unchanged page of dense text costs four bytes per move.
-def display(text, keys):
+def edit(text, keys):
+    """Run one private editor session. Return the terminal trace and disk text."""
     with tempfile.TemporaryDirectory() as work:
-        (Path(work) / 'test.txt').write_bytes(text + b'\x1a')
+        path = Path(work) / 'test.txt'
+        path.write_bytes(text + b'\x1a')
         result = subprocess.run(['tnylpo', '-b', HERE / 'edix.com', 'test.txt'],
                                 cwd=work, input=keys + b'\x11', capture_output=True,
                                 timeout=10, check=True)
-    return result.stdout.split(b'\x1bm')
+        return result.stdout, path.read_bytes().split(b'\x1a', 1)[0]
+
+
+# Full repaints hide and restore the cursor. Plain navigation uses ESC Y
+# alone, so even an unchanged page of dense text costs four bytes per move.
+def display(text, keys):
+    return edit(text, keys)[0].split(b'\x1bm')
 
 
 def pos(y, x):
@@ -72,12 +78,43 @@ print('PASS EDIX typing, backspace, Find and cursor visibility')
 
 # Backspacing from 81 to 80 columns leaves a temporary cursor row. After
 # Left, Down must reach the next file line rather than the old cursor row.
-with tempfile.TemporaryDirectory() as work:
-    path = Path(work) / 'wrap.txt'
-    line = b'x' * 80 + b'\r\nNEXT'
-    path.write_bytes(line + b'\x1a')
-    keys = end + b'z\x08' + left + down + b'!\x13\x11'
-    subprocess.run(['tnylpo', '-b', HERE / 'edix.com', 'wrap.txt'], cwd=work,
-                   input=keys, capture_output=True, timeout=10, check=True)
-    assert path.read_bytes().split(b'\x1a', 1)[0] == line + b'!', 'Down after Backspace at wrap'
-    print('PASS EDIX navigation and saved text after Backspace at column 80')
+line = b'x' * 80 + b'\r\nNEXT'
+save, find, again = b'\x13', b'\x06', b'\x0e'
+_, actual = edit(line, end + b'z\x08' + left + down + b'!' + save)
+assert actual == line + b'!', 'Down after Backspace at wrap'
+print('PASS EDIX navigation and saved text after Backspace at column 80')
+
+# The 17th character must not turn a failed search into a selected prefix.
+pattern = b'abcdefghijklmnop'
+screen, actual = edit(pattern + b'Z', find + pattern + b'\r!' + save)
+assert b'Found' in screen and actual == b'!Z'
+screen, actual = edit(pattern + b'Z', find + pattern + b'Qextra\r!' + save)
+assert b'Max 16' in screen and b'Search cancelled' in screen
+assert actual == b'!' + pattern + b'Z', 'overlong pattern selected or inserted text'
+print('PASS EDIX 16-character search and rejection of overlong input')
+
+# Cancel must restore both the literal pattern and its case setting.
+text = b'one ONE one'
+for cancel in (b'\x11', b'\x1b'):
+    screen, actual = edit(text, find + b'one\r' + find + b'new\x13' + cancel + again + b'!' + save)
+    assert b'Search cancelled' in screen and actual == b'one ! one'
+screen, actual = edit(text, find + b'\x13one\r\x04one\r!' + save)
+assert b'Find (exact case)' in screen and actual == b'one ! one', 'Ctrl-D ignores case'
+_, actual = edit(text, find + b'one\r\x10!' + save)
+assert actual == b'one ONE !', 'previous match across file start'
+print('PASS EDIX search cancellation, case and previous match')
+
+_, actual = edit(b'abcd\r\nx\r\n123456', end + down * 2 + b'!' + save)
+assert actual == b'abcd\r\nx\r\n1234!56', 'lost column across a short row'
+_, actual = edit(b'x' * 2401, end + b'\x1bI!' + save)
+assert actual == b'x' * 561 + b'!' + b'x' * 1840, 'Page Up by 23 wrapped rows'
+print('PASS EDIX preferred column and wrapped Page Up')
+
+for keys, expected in [(right + b'\x7f', b'ac'), (right + b'\x08', b'bc'),
+                       (b'\x02' + right + b'\x1bx', b'axbc'),
+                       (b'\x02' + right + b'\x0c\x1bx', b'xbc')]:
+    screen, actual = edit(b'abc', keys + save)
+    assert actual == expected, (keys, actual)
+    if b'\x0c' in keys:
+        assert b'EDIX Help' in screen and screen.count(b'\x1bpa\x1bq') >= 2
+print('PASS EDIX forward delete, backspace, Esc and selection across Help')

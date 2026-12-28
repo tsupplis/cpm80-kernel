@@ -54,6 +54,13 @@ core = Path("core80.bin").read_bytes()
 if not 0 < len(core) <= 0x1900 or not code.startswith(core):
     raise SystemExit("cpm80.sys: incorrect cold-start copy of core80.bin")
 
+# The PC scan table is followed by the mode and width bytes, then ten
+# programmable 20-byte expansions. Home starts the navigation entries.
+scans = b"SRQPOMKIHGDCBA@?>=<;"
+keys = code.index(scans) + len(scans) + 2
+if code[keys:keys+200] != bytes(200) or code[keys+200:keys+203] != b"\x1bH\0":
+    raise SystemExit("cpm80.sys: expected empty F1-F10 followed by Home")
+
 merged = iter(Path("cpm80k.h86").read_bytes().splitlines())
 spans = []
 for name in sys.argv[1:]:
