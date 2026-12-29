@@ -2,15 +2,19 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 
 HERE = Path(__file__).resolve().parents[1]
+
+EDITOR = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / 'edix.com'
+
 
 def edit(text, keys):
     """Run one private editor session. Return the terminal trace and disk text."""
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / 'test.txt'
         path.write_bytes(text + b'\x1a')
-        result = subprocess.run(['tnylpo', '-b', HERE / 'edix.com', 'test.txt'],
+        result = subprocess.run(['tnylpo', '-b', EDITOR, 'test.txt'],
                                 cwd=work, input=keys + b'\x11', capture_output=True,
                                 timeout=10, check=True)
         return result.stdout, path.read_bytes().split(b'\x1a', 1)[0]
@@ -63,6 +67,11 @@ assert frames[2] == pos(21, 0) + b'\x1bn\x1bE'
 frames = display(b'abc', b'\x02' + right + left)
 assert b'\x1bpa\x1bq' in frames[2] and b'\x1bp' not in frames[3]
 assert pos(1, 0) not in frames[2] and pos(23, 0) not in frames[2]
+# Insert is a no-op on the PC. With a selection spanning two rows the
+# original editor refreshes only the caret row, leaving the first intact.
+frames = display(b'abc\r\nxyz', b'\x02' + down + b'\x1bL')
+assert frames[-3] == b'\x1bn' + pos(1, 0) + b'xyz\x1bK' + pos(1, 0), 'Insert repainted selection'
+print('PASS EDIX Insert preserves the selected row without redrawing it')
 print('PASS EDIX navigation, wrapping, scrolling and selection')
 
 frames = display(b'abc\r\nsecond', end + b'zy\x08\x11')

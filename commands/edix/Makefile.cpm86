@@ -10,44 +10,48 @@ GENCMD=cpm86_gencmd
 
 TOOLS=edix.cmd
 
-.PHONY: all check clean
+.PHONY: all test clean
 .DELETE_ON_ERROR:
 all: $(TOOLS)
 
-# BBB and MMM for gencmd's data[bBBB,mMMM,xfff], derived from edix.mp2:
-#   BBB = start of dats segment / 16 (e.g. 1000)
-#   MMM = (start of memory segment - start of dats segment) / 16
-# Recursively expanded on purpose: edix.mp2 only exists once edix.h86 is built.
-PARA = sub(/H$$/,"",s); sub(/.$$/,"",s); sub(/^0+/,"",s); print tolower(s); exit
-EDIX_BASE = $(shell awk '/DATS +DATA/{s=$$1; $(PARA)}' edix.mp2)
-EDIX_MEM  = $(shell awk '/MEMORY +MEMORY/{s=$$1; $(PARA)}' edix.mp2)
-EDIX_MIN  = $(shell printf '%x' $$((0x$(EDIX_MEM)-0x$(EDIX_BASE))))
+# The 86 tools write fixed basenames. Keep every intermediate away
+# from the PL/M-80 build, including the compiler's EDIX.OBJ and .LST.
+build86/edix.obj: edix.plm edterm.def Makefile.cpm86
+	mkdir -p build86
+	cp edix.plm edterm.def build86/
+	cd build86 && $(INTEL_PLM86) edix.plm debug 'optimize(3)' xref
 
-edix.cmd: edix.h86 Makefile
-	@test -n "$(EDIX_BASE)" -a -n "$(EDIX_MEM)" || \
-	  { echo "edix: cannot derive DATS/MEMORY from edix.mp2"; exit 1; }
-	$(GENCMD) $< 'data[b$(EDIX_BASE) m$(EDIX_MIN) xfff]'
-	$(CMDINFO) $@
+build86/scd.obj: scd.a86 Makefile.cpm86
+	mkdir -p build86
+	cp scd.a86 build86/
+	cd build86 && $(INTEL_ASM86) scd.a86
 
-edix.loc: edix.obj scd.obj Makefile
-	$(INTEL_LINK86) scd.obj, $(basename $@).obj to $(basename $@).lnk
-	$(INTEL_LOC86) $(basename $@).lnk 'od(sm(code,dats,data,stack,const))' \
-		'ad(sm(code(0),dats(10000h)))' 'ss(stack(+128))' to $(basename $@).loc
+# LOC86 produces the executable and the paragraph map together.
+build86/%.loc build86/%.mp2: build86/%.obj build86/scd.obj Makefile.cpm86
+	cd build86 && $(INTEL_LINK86) scd.obj, $*.obj to $*.lnk
+	cd build86 && $(INTEL_LOC86) $*.lnk 'od(sm(code,dats,data,stack,const))' \
+		'ad(sm(code(0),dats(10000h)))' 'ss(stack(+128))' to $*.loc
+	test -s build86/$*.loc && test -s build86/$*.mp2
 
-%.h86: %.loc Makefile
-	$(INTEL_OH86) $<
-	mv $*.hex $*.h86
+build86/edix.h86: build86/edix.loc Makefile.cpm86
+	cd build86 && $(INTEL_OH86) edix.loc
+	mv build86/edix.hex $@
 
-%.obj: %.a86 Makefile
-	$(INTEL_ASM86) $<
+# LOC86 reports byte addresses. GENCMD needs paragraphs, with MEMORY
+# relative to the beginning of DATS. Read the map after LOC86 completes.
+edix.cmd: build86/edix.mp2 build86/edix.h86 Makefile.cpm86
+	@set -e; cd build86; \
+	base=$$(sed -n '/DATS  *DATA/s/^\([0-9A-F]*\)H .*/\1/p' edix.mp2); \
+	mem=$$(sed -n '/MEMORY  *MEMORY/s/^\([0-9A-F]*\)H .*/\1/p' edix.mp2); \
+	test -n "$$base" && test -n "$$mem" || { echo "Invalid build86/edix.mp2" >&2; exit 1; }; \
+	group=$$(printf 'data[b%x m%x xfff]' $$((0x$$base / 16)) $$(((0x$$mem - 0x$$base) / 16))); \
+	$(GENCMD) edix.h86 "$$group"
+	$(CMDINFO) build86/edix.cmd
+	mv build86/edix.cmd $@
 
-%.obj: %.plm Makefile
-	$(INTEL_PLM86) $< debug 'optimize(3)' xref
+test: all
+	$(CMDINFO) edix.cmd
 
 clean:
-	rm -f *.sys *.loc *.cmd *.obj *.h86 *.sym *.lin *.lst *.prn
-	rm -f *.loc *.mp? *.lnk
-
-# Structural validation; the live screen test is separate (test/check.py).
-check: all
-	@set -e; for file in $(TOOLS); do $(CMDINFO) $$file; done
+	$(RM) -r build86
+	$(RM) $(TOOLS)

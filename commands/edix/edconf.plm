@@ -1,0 +1,577 @@
+edconf: do;
+/* EDCONF editor.com [terminal.cfg | /L] for CP/M 2.2, PL/M-80.
+ * Only the four profile records are updated, after both files validate.
+ * File names and the command tail are checked before using the DMA area.
+ */
+declare pstart label public;
+$include(edterm.def)
+mon1: procedure(f, a) external;
+    declare f byte, a address;
+end mon1;
+mon2: procedure(f, a) byte external;
+    declare f byte, a address;
+end mon2;
+declare fcb(36) byte external;
+declare (editor, spec)(36) byte;
+/* CP/M random record number for BDOS 33 and 34. */
+declare record address at (.editor(33));
+/* CP/M uses the command tail as the default 128-byte DMA buffer.
+ * All arguments are consumed before the first file operation. */
+declare dma(128) byte at (80h);
+/* The header includes the entry jump and the start of the program.
+ * Only the profile bytes following EDIX-T02 may change. */
+declare header(512) byte;
+declare cfg(cfgsize) byte at (.header(3));
+declare (paged, rows) byte;
+declare digits(*) byte data('0123456789ABCDEF');
+declare (i, rc, applying) byte, p address;
+
+/* One vocabulary for both reading and listing. The first 12 entries
+ * are screen slots, followed by bindings in EDTERM.DEF action order.
+ * '$' is the BDOS string terminator. The index is built once on entry. */
+declare words(*) byte data(
+    'POSITION=$CLEAR=$ERASEOL=$INSERTLINE=$DELETELINE=$',
+    'REVERSE=$NORMAL=$SHOWCURSOR=$HIDECURSOR=$LEFTONE=$INIT=$RESET=$',
+    'UP=$DOWN=$LEFT=$RIGHT=$HOME=$END=$PAGEUP=$PAGEDOWN=$',
+    'INSERT=$DELETE=$BACKSPACE=$TAB=$ENTER=$CANCEL=$',
+    'SAVE=$QUIT=$HELP=$SELECT=$COPY=$CUT=$PASTE=$FIND=$',
+    'IGNORECASE=$NEXT=$PREVIOUS=$IGNORE=$',
+    'NAME=$WAIT=$[SCREEN]$[KEYS]$[COMMANDS]$ROW+32$COL+32$ROW$COL$');
+declare nscr literally '12', nfields literally '38';
+declare fname literally '39', fwait literally '40', fscr literally '41';
+declare fkeys literally '42', fcmd literally '43', axis literally '44';
+declare wordptr(49) address;
+declare line(100) byte, seq(10) byte, seen(41) byte;
+declare (section, used, idx, nseq, field) byte;
+declare (keyend, lineno) address;
+
+put: procedure(c);
+    declare c byte;
+    call mon1(2, c);
+end put;
+print: procedure(s);
+    declare s address;
+    call mon1(9, s);
+end print;
+nl: procedure;
+    call put(13);
+    call put(10);
+    rows = rows + 1;
+end nl;
+hexout: procedure(x);
+    declare x byte;
+    call put(digits(shr(x, 4)));
+    call put(digits(x and 15));
+end hexout;
+equal: procedure(a, b, count) byte;
+    declare (a,b) address, (count,k) byte;
+    declare x based a byte, y based b byte;
+    do k = 1 to count;
+        if x <> y then return 0;
+        a = a + 1;
+        b = b + 1;
+    end;
+    return 1;
+end equal;
+upper: procedure(c) byte;
+    declare c byte;
+    if c - 'a' < 26 then return c - 32;
+    return c;
+end upper;
+
+/* Reconstruct the spelling the CCP should have parsed. In particular,
+ * never apply to a truncated name, a wildcard, or an extra argument. */
+declare arg byte;
+skip: procedure;
+    do while arg <= dma(0);
+        if dma(arg) <> ' ' then return;
+        arg = arg + 1;
+    end;
+end skip;
+consume: procedure(c) byte;
+    declare c byte;
+    if arg > dma(0) then return 0;
+    if upper(dma(arg)) <> c then return 0;
+    arg = arg + 1;
+    return 1;
+end consume;
+argument: procedure(a, ext) byte;
+    declare (a, ext) address, f based a(36) byte, k byte;
+    call skip;
+    if f(0) > 16 then return 0;
+    if f(1) = ' ' then return 0;
+    if f(0) <> 0 then do;
+        if not consume('@' + f(0)) then return 0;
+        if not consume(':') then return 0;
+    end;
+    if not equal(.f(9), ext, 3) then return 0;
+    do k = 1 to 11;
+        if k = 9 then if not consume('.') then return 0;
+        if f(k) <> ' ' then do;
+            if f(k) = '?' then return 0;
+            if not consume(f(k)) then return 0;
+        end;
+    end;
+    if arg <= dma(0) then if dma(arg) <> ' ' then return 0;
+    call skip;
+    return 1;
+end argument;
+
+/* Print exactly the grammar accepted below. Sequences for the same
+ * action are listed together, primary binding first. */
+fieldname: procedure(id);
+    declare (id,c) byte;
+    /* Leave room for the prompt and the CCP on 24-line displays.
+     * /L suppresses pauses and emits a loadable configuration. */
+    if paged and rows >= 20 then do;
+        call print(.('; More - Space to continue, Esc to stop$'));
+        c = 0;
+        do while c = 0;
+            c = mon2(6,255);
+        end;
+        call nl;
+        if c = 27 then call mon1(0,0);
+        rows = 0;
+    end;
+    call print(wordptr(id));
+end fieldname;
+sequence: procedure(start, count);
+    declare start address, (count,k,c) byte;
+    do k = 1 to count;
+        if k <> 1 then call put(' ');
+        c = cfg(start);
+        if c >= rowbin then call print(wordptr(axis + (c - rowbin)));
+        else call hexout(c);
+        start = start + 1;
+    end;
+    call nl;
+end sequence;
+listkeys: procedure(action);
+    declare action byte, pos address;
+    pos = keybase;
+    do while cfg(pos) <> 0;
+        if cfg(pos) = action then do;
+            call fieldname(action + nscr);
+            call sequence(pos+2, cfg(pos+1));
+        end;
+        pos = pos + cfg(pos+1) + 2;
+    end;
+end listkeys;
+listing: procedure;
+    declare (k,id) byte, pos address;
+    call print(wordptr(fname));
+    k = waitoff;
+    do while k > namestart;
+        if cfg(k-1) <> ' ' then go to nameout;
+        k = k - 1;
+    end;
+nameout:
+    do id = namestart to k-1;
+        call put(cfg(id));
+    end;
+    call nl;
+    call print(wordptr(fwait));
+    call hexout(cfg(waitoff));
+    call nl;
+    call print(wordptr(fscr));
+    call nl;
+    pos = poscode;
+    do id = 1 to nscr;
+        call fieldname(id);
+        call sequence(pos+1, cfg(pos));
+        pos = pos + slotlen;
+    end;
+    call print(wordptr(fkeys));
+    call nl;
+    do id = 1 to kcancel;
+        call listkeys(id);
+    end;
+    call listkeys(kignore);
+    call print(wordptr(fcmd));
+    call nl;
+    do id = ksave to kprev;
+        call listkeys(id);
+    end;
+end listing;
+
+/* Read ordinary CP/M text (CR LF, optional 1Ah) or Unix text (LF).
+ * Parse only bounded lines. Exclude high bytes, NUL and embedded
+ * control characters. Zero padding may follow the final Unix line.
+ */
+hexval: procedure(c) byte;
+    declare c byte;
+    if c - '0' < 10 then return c - '0';
+    if c - 'A' < 6 then return c - 'A' + 10;
+    return 255;
+end hexval;
+
+spaces: procedure;
+    do while idx < used;
+        if line(idx) <> ' ' then return;
+        idx = idx + 1;
+    end;
+end spaces;
+
+/* Read through '=' or to the next space. Fold only the token itself
+ * so that a mixed-case NAME value survives the round trip. */
+token: procedure byte;
+    declare start byte;
+    start = idx;
+    do while idx < used;
+        if line(idx) = ' ' then return start;
+        line(idx) = upper(line(idx));
+        idx = idx + 1;
+        if line(idx-1) = '=' then return start;
+    end;
+    return start;
+end token;
+
+keyword: procedure(start, first, last) byte;
+    declare (start, first, last, k, width) byte;
+    width = idx - start;
+    do k = first to last;
+        if wordptr(k+1) - wordptr(k) = width + 1 then
+            if equal(.line(start), wordptr(k), width) then return k;
+    end;
+    return 0;
+end keyword;
+
+/* WAIT is a full byte. In sequences only POSITION may use tokens
+ * outside 7-bit ASCII. All other fields take hex byte pairs. */
+decode: procedure byte;
+    declare (start, c, d) byte;
+    nseq = 0;
+    do while idx < used;
+        if nseq >= 10 then return 0;
+        start = token;
+        if idx - start = 2 then do;
+            c = hexval(line(start));
+            d = hexval(line(start+1));
+            if (c or d) > 15 then return 0;
+            if c > 7 then if field <> fwait then return 0;
+            c = shl(c,4) + d;
+        end;
+        else do;
+            if field <> 1 then return 0;
+            c = keyword(start, axis, axis+3);
+            if c = 0 then return 0;
+            c = rowbin + (c - axis);
+        end;
+        seq(nseq) = c;
+        nseq = nseq + 1;
+        call spaces;
+    end;
+    return 1;
+end decode;
+
+/* Apply exactly the same token rules to an installed screen slot and
+ * the bytes decoded from a text field. Only POSITION can expand axes. */
+screenok: procedure(id) byte;
+    declare (id,k,c,axes,bit) byte;
+    axes, k = 0;
+    do while k < nseq;
+        c = seq(k);
+        if c > 127 then do;
+            if id <> 1 then return 0;
+            if c - rowbin > 3 then return 0;
+            bit = (c and 1) + 1;
+            if (axes and bit) <> 0 then return 0;
+            axes = axes or bit;
+        end;
+        k = k + 1;
+    end;
+    if id = 1 then return axes = 3;
+    return 1;
+end screenok;
+
+/* Ambiguous bindings are refused, except for a standalone Escape
+ * and longer sequences starting with it. Printable keys insert text. */
+keyok: procedure byte;
+    declare pos address, (k,len,shorter) byte;
+    if nseq - 1 >= maxkey then return 0;
+    if seq(0) - 32 < 95 then return 0;
+    do k = 0 to nseq - 1;
+        if seq(k) - 1 >= 127 then return 0;
+    end;
+    if keyend + nseq + 2 >= cfgsize then return 0;
+    pos = keybase;
+    do while pos < keyend;
+        len = cfg(pos+1);
+        shorter = len;
+        if nseq < shorter then shorter = nseq;
+        if equal(.cfg(pos+2), .seq, shorter) then do;
+            if nseq = len then return 0;
+            if shorter <> 1 then return 0;
+            if seq(0) <> 27 then return 0;
+        end;
+        pos = pos + len + 2;
+    end;
+    return 1;
+end keyok;
+
+parse: procedure byte;
+    declare k byte, pos address;
+    do while used <> 0;
+        if line(used-1) <> ' ' then go to trimmed;
+        used = used - 1;
+    end;
+trimmed:
+    idx = 0;
+    call spaces;
+    if idx = used then return 1;
+    if line(idx) = ';' then return 1;
+    field = keyword(token, 1, fcmd);
+    if field = 0 then return 0;
+    if field >= fscr then do;
+        section = field;
+        return idx = used;
+    end;
+    call spaces;
+    if field <= nscr or field > nfields then do;
+        if seen(field) then return 0;
+        seen(field) = 1;
+    end;
+    if field = fname then do;
+        if section <> 0 then return 0;
+        if idx = used then return 0;
+        if used - idx > 16 then return 0;
+        do k = namestart to waitoff - 1;
+            cfg(k) = ' ';
+        end;
+        call move(used-idx, .line(idx), .cfg(namestart));
+        return 1;
+    end;
+    if not decode then return 0;
+    if field = fwait then do;
+        if section <> 0 then return 0;
+        if nseq <> 1 then return 0;
+        cfg(waitoff) = seq(0);
+        return 1;
+    end;
+    if field <= nscr then do;
+        if section <> fscr then return 0;
+        if not screenok(field) then return 0;
+        pos = poscode + (field-1) * slotlen;
+    end;
+    else do;
+        if field < nscr + ksave or field = nscr + kignore then do;
+            if section <> fkeys then return 0;
+        end;
+        else if section <> fcmd then return 0;
+        if not keyok then return 0;
+        cfg(keyend) = field - nscr;
+        pos = keyend + 1;
+        keyend = pos + nseq + 1;
+        seen(field) = 1;
+    end;
+    /* Both screen slots and bindings store length followed by bytes. */
+    cfg(pos) = nseq;
+    if nseq <> 0 then call move(nseq, .seq, .cfg(pos+1));
+    return 1;
+end parse;
+
+/* Both paths validate each sequence as it is read. Then check the
+ * required actions and the screen features which must occur in pairs. */
+complete: procedure byte;
+    declare k byte;
+    if cfg(clearcode) = 0 then return 0;
+    if cfg(backone) = 0 then return 0;
+    do k = insline to curoff by 2 * slotlen;
+        if (cfg(k) = 0) <> (cfg(k+slotlen) = 0) then return 0;
+    end;
+    do k = nscr + 1 to nscr + kprev;
+        if not seen(k) then return 0;
+    end;
+    return 1;
+end complete;
+
+/* Installed profiles have fixed screen slots but variable bindings.
+ * Validate the length of each binding before copying it into SEQ. */
+installed: procedure byte;
+    declare (k,id) byte, pos address;
+    if cfg(namestart) = ' ' then return 0;
+    do k = namestart to waitoff - 1;
+        if cfg(k) - 32 >= 95 then return 0;
+    end;
+    pos = poscode;
+    do id = 1 to nscr;
+        nseq = cfg(pos);
+        if nseq >= slotlen then return 0;
+        if nseq <> 0 then call move(nseq, .cfg(pos+1), .seq);
+        if not screenok(id) then return 0;
+        pos = pos + slotlen;
+    end;
+    do k = nscr + 1 to nscr + kprev;
+        seen(k) = 0;
+    end;
+    /* keyend bounds the prefix already validated. Check the entire
+     * next entry, including room for the sentinel, before copying. */
+    keyend = keybase;
+    do while cfg(keyend) <> 0;
+        k = cfg(keyend);
+        if k > kignore then return 0;
+        if keyend + 2 >= cfgsize then return 0;
+        nseq = cfg(keyend+1);
+        if nseq - 1 >= maxkey then return 0;
+        if keyend + 2 + nseq >= cfgsize then return 0;
+        call move(nseq, .cfg(keyend+2), .seq);
+        if not keyok then return 0;
+        seen(nscr+k) = 1;
+        keyend = keyend + 2 + nseq;
+    end;
+    return complete;
+end installed;
+
+readspec: procedure byte;
+    declare (k,c,status,cr,padding) byte;
+    cr, padding = 0;
+    do p = namestart to cfgsize - 1;
+        cfg(p) = 0;
+    end;
+    do k = 1 to fwait;
+        seen(k) = 0;
+    end;
+    section, used = 0;
+    keyend = keybase;
+    lineno = 1;
+    do while 1;
+        status = mon2(20, .spec);
+        if status = 1 then go to parsed;
+        if status <> 0 then return 0;
+        do k = 0 to 127;
+            c = dma(k);
+            /* A CR must pair with LF, even across a record boundary.
+             * Unix files may end in zero-filled records. A NUL inside
+             * a field must never hide an invalid suffix. */
+            if cr then if c <> 10 then return 0;
+            if padding then if c <> 0 then return 0;
+            if c = 26 then go to parsed;
+            if c = 0 then padding = 1;
+            else if c = 13 then cr = 1;
+            else if c = 10 then do;
+                cr = 0;
+                if not parse then return 0;
+                used = 0;
+                lineno = lineno + 1;
+            end;
+            else do;
+                if c = 9 then c = ' ';
+                if c - 32 >= 95 then return 0;
+                if used >= 100 then return 0;
+                line(used) = c;
+                used = used + 1;
+            end;
+        end;
+    end;
+parsed:
+    if cr then return 0;
+    if not parse then return 0;
+    if not (seen(fname) and seen(fwait)) then return 0;
+    do k = 1 to nscr;
+        if not seen(k) then return 0;
+    end;
+    return complete;
+end readspec;
+
+/* Report the CFG line number in decimal. */
+declare number(6) byte;
+decimal: procedure(n);
+    declare n address, k byte;
+    number(5) = '$';
+    do k = 0 to 4;
+        number(4-k) = '0' + low(n mod 10);
+        n = n / 10;
+    end;
+end decimal;
+
+/* Read or write exactly the first four records. Restore the default
+ * DMA even on error so the next file operation cannot change HEADER. */
+profileio: procedure(fn) byte;
+    declare (fn, status) byte, pos address;
+    pos = 0;
+    do record = 0 to headrecs - 1;
+        call mon1(26, .header(pos));
+        status = mon2(fn, .editor);
+        if status <> 0 then go to done;
+        pos = pos + 128;
+    end;
+done:
+    call mon1(26, .dma);
+    return status = 0;
+end profileio;
+
+pstart:
+    arg = 1;
+    do i = 0 to 35;
+        editor(i), spec(i) = 0;
+    end;
+    call move(12, .fcb, .editor);
+    call move(12, .fcb(16), .spec);
+    if not argument(.editor, .('COM')) then go to usage;
+    rows = 0;
+    paged = 1;
+    applying = arg <= dma(0);
+    if applying then do;
+        if consume('/') then do;
+            if not consume('L') then go to usage;
+            call skip;
+            applying, paged = 0;
+        end;
+        else if not argument(.spec, .('CFG')) then go to usage;
+    end;
+    if arg <= dma(0) then go to usage;
+    i = 1;
+    wordptr(1) = .words;
+    do p = 0 to length(words) - 1;
+        if words(p) = '$' then do;
+            i = i + 1;
+            wordptr(i) = .words(p) + 1;
+        end;
+    end;
+    if mon2(15, .editor) = 255 then go to badimage;
+    if not profileio(33) then go to badheader;
+    if not equal(.cfg, .('EDIX-T02'), 8) then go to badheader;
+    if not applying then do;
+        rc = mon2(16, .editor);
+        if not installed then go to badimage;
+        call listing;
+        go to exit;
+    end;
+    /* OPEN returns the directory attributes in the editor FCB. */
+    if (editor(9) and 80h) <> 0 then do;
+        call print(.('Read-only editor$'));
+        go to closefile;
+    end;
+    if mon2(15, .spec) = 255 then do;
+        call print(.('Cannot open configuration$'));
+        go to closefile;
+    end;
+    i = readspec;
+    rc = mon2(16, .spec);
+    if not i or rc = 255 then do;
+        call print(.('Invalid configuration at line $'));
+        call decimal(lineno);
+        call print(.number);
+        go to closefile;
+    end;
+    /* Patch the four records in place and check CLOSE. */
+    i = profileio(34);
+    rc = mon2(16, .editor);
+    if not i or rc = 255 then call print(.('Write failed. Check editor$'));
+    else call print(.('Configured.$'));
+    go to finish;
+closefile:
+    rc = mon2(16, .editor);
+    go to finish;
+usage:
+    call print(.('Usage: EDCONF editor.COM [terminal.CFG | /L]$'));
+    go to finish;
+badheader:
+    rc = mon2(16, .editor);
+badimage:
+    call print(.('Missing or incompatible EDIX.COM$'));
+finish:
+    call nl;
+exit:
+    call mon1(0,0);
+end edconf;

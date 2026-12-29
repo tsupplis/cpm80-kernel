@@ -1,0 +1,32 @@
+/*
+ * EDIX terminal profile v2. The first DATA in EDIX follows the three-byte
+ * COM jump. Offsets below are relative to the 'EDIX-T02' signature.
+ * Bytes 8..23 hold the blank-padded name, byte 24 the inter-byte wait.
+ * Each screen slot is a length followed by up to ten bytes. Only POSITION
+ * can contain the four coordinate tokens below. Decimal positions start
+ * at one. Binary positions use the zero-based coordinate plus 32.
+ */
+declare cfgsize literally '496', namestart literally '8', waitoff literally '24';
+declare slotlen literally '11', poscode literally '25', clearcode literally '36';
+declare eraseol literally '47', insline literally '58', delline literally '69';
+declare revon literally '80', revoff literally '91', curon literally '102';
+declare curoff literally '113', backone literally '124', initcode literally '135';
+declare exitcode literally '146', rowbin literally '0f0h', colbin literally '0f1h';
+declare rowdec literally '0f2h', coldec literally '0f3h';
+
+/* Packed bindings: action, length, bytes. Action zero ends the list.
+ * Multiple sequences may map to the same action. The first is used in Help.
+ * Action numbers are below ASCII space so printable input stays literal.
+ */
+declare keybase literally '157', maxkey literally '8';
+declare kup literally '1', kdown literally '2', kleft literally '3', kright literally '4';
+declare khome literally '5', kend literally '6', kpgup literally '7', kpgdn literally '8';
+declare kins literally '9', kdel literally '10', kback literally '11', ktab literally '12';
+declare kenter literally '13', kcancel literally '14', ksave literally '15', kquit literally '16';
+declare khelp literally '17', kmark literally '18', kcopy literally '19', kcut literally '20';
+declare kpaste literally '21', kfind literally '22', kfold literally '23', knext literally '24';
+declare kprev literally '25', kignore literally '26';
+
+/* IGNORE is optional. Every action through PREVIOUS is required.
+ * The entry jump and profile fit in the first four 128-byte records. */
+declare headrecs literally '4';

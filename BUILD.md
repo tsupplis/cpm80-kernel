@@ -24,9 +24,10 @@ compiler differs.
 | `make kernel` | `commands` | `kernel/cpm80.sys`, `kernel/cpmboot.sys`, CCP and BDOS binaries and the private disks below. |
 | `make` or `make media` | `kernel` | OS and development floppies in `media/` for 320, 720 and 1440 KiB. |
 | `make images` | `media` | Copies all six floppies to the root. |
-| `make dist` | `images` | `disks.zip` with the six disks, system files, launcher, configuration, supporting tools and documentation. |
+| `make edix.zip` | `commands`, terminal files and documentation | Standalone [EDIX](commands/edix/README.md) kit with EDIX.COM, EDCONF.COM, eight CFG files, README.TXT and LICENSE.MD. |
+| `make dist` | `images`, `edix.zip` | The separate editor kit and `disks.zip` with the six disks, system files, launcher, configuration, supporting tools and documentation. |
 | `make test` | `kernel` | Runs the kernel, command and integration suites. Requires no release images. |
-| `make clean` | None | Removes generated programs, disks, archive, intermediate and test outputs. |
+| `make clean` | None | Removes generated programs, disks, archives, intermediate and test outputs. |
 
 The root orders builds. Each component has `all`, `test` and `clean` and
 uses the outputs of its prerequisites. Production files stay beside their
@@ -68,6 +69,7 @@ before and after testing.
 | `make -C kernel test` | H86 layout and loaded bytes, isolated module builds, and historical CCP and BDOS comparisons against `base/movcpm1.com`. |
 | `make -C commands test` | Every command's local test, including the independent DFORM and HDMAINT builds. |
 | `make -C commands/ed test` | One local command, here the editor and its backup file. |
+| `make -C commands/edix test` | Factory and restored IBM PC regressions, configuration validation, TNYLPO traces and a private PCE boot for each terminal profile. |
 | `make -C tests test` | Boot and selector, console, batch, printer, serial and GO80/GO86 integration. Run `make -C tests clean` after invoking this subdirectory directly. |
 
 TNYLPO runs 8080 programs that need only CP/M services. PCE runs the

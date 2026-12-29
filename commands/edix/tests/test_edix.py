@@ -7,8 +7,69 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
+restore = '--restore' in sys.argv
 sys.path.insert(0, str(ROOT / 'tests'))
 from test_cpmboot import attach_roms, guest
+
+
+def profile_test(name):
+    """Boot from scratch so a prior status line cannot satisfy a wait.
+    The PC does not render foreign cursor addressing. Verify those bytes
+    in test_profiles.py and check the guest's saved files here.
+    """
+    def run_list(image):
+        return subprocess.check_output(['cpmls', *copy[1:-1], image], cwd=folder).splitlines()
+
+    run(*copy, HERE / 'edconf.com', HERE / (name + '.cfg'), '0:')
+    (folder / 'move.txt').write_bytes(b'one\r\ntwo\r\nthree\x1a')
+    run(*copy, 'move.txt', '0:MOVE.TXT')
+    run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
+    with guest(folder) as console:
+        console.wait('A>', prompt=True)
+        console.command('edconf edix.com ' + name + '.cfg')
+        console.wait('Configured.', prompt=True)
+        console.command('edix move.txt')
+        # Multiple Ctrl- labels on startup, even if one straddles a PC row.
+        if name == 'h19':
+            # H19's ESC y 5 (show cursor) selects video mode on the PC.
+            # The final '5' is visible after the repaint, the status is
+            # erased. Check completion by CCP return and disk readback.
+            assert console.wait('5' + ' ' * 79).startswith('5')
+        else:
+            screen = console.wait('Ctrl-')
+            assert 'EDIX  MOVE.TXT' in screen.replace('\n', '')
+        if name == 'tvi925':
+            # F4 used to insert a C and a newline before the next key.
+            console.send('key +Ctrl a -Ctrl\nc 10000\nkey +Shift c -Shift\nc 10000\nkey Return\nc 700000')
+        if name in ('adm3a', 'tvi925', 'kaypro', 'ibmpc'):
+            # TNYLPO line mode translates LF to CR. Send real Ctrl-J here.
+            console.send('key +Ctrl j -Ctrl\nc 350000')
+            expected = b'one\r\ntwo\r\nzthree' if name == 'ibmpc' else b'one\r\nztwo\r\nthree'
+        elif name in ('vt52', 'h19'):
+            console.send('key Down\nc 350000')
+            expected = b'one\r\nztwo\r\nthree'
+        else:
+            # The PC keyboard cannot generate CSI cursor sequences.
+            console.send('key +Ctrl f -Ctrl')
+            console.wait('Find (any case)')
+            console.command('two')
+            console.wait('Found')
+            expected = b'one\r\nz\r\nthree'
+        console.send('key z\nc 350000\nkey +Ctrl s -Ctrl')
+        if name != 'h19':
+            console.wait('Saved')
+        console.send('key +Ctrl q -Ctrl')
+        console.wait('A>', prompt=name != 'h19')
+    run(sys.executable, twist, 'untwist', 'boot.img', 'readback.img')
+    assert sorted(run_list('readback.img')) == sorted(run_list('logical.img'))
+    for file in ('move.txt', 'edix.com'):
+        run(*copy[:-1], 'readback.img', '0:' + file, file)
+    actual = (folder / 'move.txt').read_bytes().split(b'\x1a')[0]
+    assert actual == expected, (name, actual)
+    reference = (HERE / 'tests/work' / (name + '.com')).read_bytes()
+    assert (folder / 'edix.com').read_bytes() == reference
+    print('PASS EDIX V20', name.upper(), 'in-place installation, key input, save and disk readback')
+
 
 with tempfile.TemporaryDirectory() as work:
     folder = Path(work)
@@ -22,6 +83,18 @@ with tempfile.TemporaryDirectory() as work:
     run(sys.executable, twist, 'untwist', image, 'logical.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img']
     run(*copy, HERE / 'edix.com', '0:EDIX.COM')
+    attach_roms(folder)
+    (folder / 'test.cfg').write_text((image.parent / 'pce.cfg').read_text() +
+                                     '\ndisk { drive=0 type="auto" file="boot.img" }\n')
+    if '--profile' in sys.argv:
+        profile_test(sys.argv[3])
+        sys.exit(0)
+    if restore:
+        original_com = (HERE / 'edix.com').read_bytes()
+        run(*copy, HERE / 'edconf.com', HERE / 'vt100.cfg', HERE / 'ibmpc.cfg', '0:')
+        run(*copy, HERE / 'edix.com', '0:LOCKED.COM')
+        for file, flag in [('edix.com', 's'), ('locked.com', 'r')]:
+            run('cpmchattr', '-T', 'raw', '-f', 'cpm86-320', 'logical.img', flag, '0:' + file)
     original = b'\tstart\r\n' + b'x'*138 + b'END\r\n'
     original += b'line\r\n'*19 + b'ROW TWENTY THREE\r\n'
     (folder / 'seed.txt').write_bytes(original + b'\x1a')
@@ -38,11 +111,26 @@ with tempfile.TemporaryDirectory() as work:
         run('cpmchattr', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             flag, '0:' + name + '.txt')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
-    attach_roms(folder)
-    (folder / 'test.cfg').write_text((image.parent / 'pce.cfg').read_text() +
-                                     '\ndisk { drive=0 type="auto" file="boot.img" }\n')
     with guest(folder) as console:
         console.wait('A>', prompt=True)
+        if restore:
+            # Work only on this private floppy. Confirm that the first
+            # installation really took effect before restoring IBM PC.
+            console.command('edconf locked.com vt100.cfg')
+            console.wait('Read-only editor', prompt=True)
+            console.command('edconf edix.com vt100.cfg')
+            console.wait('Configured.', prompt=True)
+            console.command('edconf edix.com')
+            more = '; More - Space to continue, Esc to stop'
+            screen = console.wait(more, at_cursor=True)
+            assert 'NAME=DEC VT100' in screen and 'POSITION=1B 5B ROW 3B COL 48' in screen
+            console.send('key Space')
+            console.wait('CANCEL=1B')
+            console.wait(more, at_cursor=True)
+            console.send('key Space')
+            console.wait('PREVIOUS=10', prompt=True)
+            console.command('edconf edix.com ibmpc.cfg')
+            console.wait('Configured.', prompt=True)
         # The real CCP truncates long arguments in the default FCB.
         # An overlong name must not open the existing shorter file.
         for bad in ('123456789.txt', '12345678.txtx', 'edit.txt clip.txt'):
@@ -153,6 +241,20 @@ with tempfile.TemporaryDirectory() as work:
         cwd=folder, text=True).lower().splitlines()
     assert any('s' in line.split()[0] for line in directory if line.endswith(' hidden.txt'))
     assert not any(line.endswith(('.$$$', '.bak')) for line in directory)
+    if restore:
+        assert any('s' in line.split()[0] for line in directory if line.endswith(' edix.com'))
+        # cpmls -A shows SYS and archive flags. Read-only is a mode bit
+        # reported by -l, where the write positions must be clear.
+        modes = subprocess.check_output(
+            ['cpmls', '-T', 'raw', '-f', 'cpm86-320', '-l', 'readback.img'],
+            cwd=folder, text=True).lower().splitlines()
+        assert any('w' not in line.split()[0] for line in modes if line.endswith(' locked.com'))
+        for name in ('edix', 'locked'):
+            run(*copy[:-1], 'readback.img', '0:' + name + '.com', name + '.com')
+        assert (folder / 'locked.com').read_bytes() == original_com
+        print('PASS EDCONF V20 read-only refusal and SYS preservation')
+        assert (folder / 'edix.com').read_bytes() == original_com
+        print('PASS EDCONF on CP/M-80, paged VT100 listing and byte-exact IBM PC restoration')
     for name, text in [('hidden', b'zoriginal'), ('locked', b'original'),
                        ('12345678', b'original')]:
         run(*copy[:-1], 'readback.img', '0:' + name + '.txt', 'actual.txt')

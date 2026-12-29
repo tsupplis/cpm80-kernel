@@ -49,3 +49,9 @@ __pycache__/
 
 # Private kernel disks and disposable verification output.
 **/tests/work/
+
+/commands/edix/ed80.plm
+/commands/edix/build86/
+/commands/edix/edix.cmd
+/edix.zip
+/edix.tmp.zip

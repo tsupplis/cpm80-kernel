@@ -1,0 +1,4 @@
+# Preserve CP/M line endings and the final control-Z on checkout.
+*.cfg -text
+readme.txt -text
+*.asm -text whitespace=cr-at-eol

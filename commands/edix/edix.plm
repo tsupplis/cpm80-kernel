@@ -1,6 +1,6 @@
 edix: do;
 /*
- * EDIX is a full-screen editor for CP/M-86/80 and the 80-column VT52 console.
+ * EDIX is a full-screen editor for CP/M-86/80 with an 80 by 24 display.
  * The editor works in byte offsets. Only the renderer and vertical movement
  * translate those offsets into wrapped display rows and columns.
  * The CP/M-80 Makefile skips IF CPM86 blocks before running PL/M-80
@@ -10,6 +10,30 @@ edix: do;
 /* The console adapter enters with a private stack. */
 declare pstart label public;
 declare textrows literally '23', findmax literally '16';
+
+$include(edterm.def)
+/* Keep this first in DATA. EDCONF expects EDIX-T02 at COM offset 3.
+ * The factory bytes are checked against IBMPC.CFG by make test.
+ */
+declare term(cfgsize) byte data(
+    'EDIX-T02','IBM PC VT52     ',0,
+    4,27,'Y',rowbin,colbin,0,0,0,0,0,0,
+    2,27,'E',0,0,0,0,0,0,0,0,
+    2,27,'K',0,0,0,0,0,0,0,0,
+    2,27,'L',0,0,0,0,0,0,0,0,
+    2,27,'M',0,0,0,0,0,0,0,0,
+    2,27,'p',0,0,0,0,0,0,0,0,
+    2,27,'q',0,0,0,0,0,0,0,0,
+    2,27,'m',0,0,0,0,0,0,0,0,
+    2,27,'n',0,0,0,0,0,0,0,0,
+    2,27,'D',0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,
+    kup,2,27,'A', kdown,2,27,'B', kleft,2,27,'D', kright,2,27,'C',
+    khome,2,27,'H', kend,1,26, kpgup,2,27,'I', kpgdn,1,10,
+    kins,2,27,'L', kdel,1,127, kback,1,8, ktab,1,9, kenter,1,13, kcancel,1,27,
+    ksave,1,19, kquit,1,17, khelp,1,12, kmark,1,2, kcopy,1,3, kcut,1,24,
+    kpaste,1,22, kfind,1,6, kfold,1,4, knext,1,14, kprev,1,16, 0);
 
 /* BDOS calls with no result, a byte result or a word result. */
 mon1: procedure(f, a) external;
@@ -97,59 +121,196 @@ put: procedure(c);
     call mon1(6, c);
 end put;
 
-esc: procedure(c);
-    declare c byte;
-    call put(27);
-    call put(c);
-end esc;
+/* Control strings can contain any 7-bit byte, including a dollar sign. */
+screen: procedure(slot);
+    declare (slot, n) byte;
+    n = term(slot);
+    do while n <> 0;
+        slot = slot + 1;
+        call put(term(slot));
+        n = n - 1;
+    end;
+end screen;
 
-/* VT52 direct cursor addressing encodes zero-based coordinates. */
 atpos: procedure(y, x);
-    declare (y, x) byte;
-    call esc('Y');
-    call put(y + 32);
-    call put(x + 32);
+    declare (y, x, n, c, v) byte;
+    do n = 1 to term(poscode);
+        c = term(poscode + n);
+        if c < rowbin then call put(c);
+        else do;
+            if c and 1 then v = x;
+            else v = y;
+            if c < rowdec then call put(v + 32);
+            else do;
+                v = v + 1;
+                if v >= 10 then call put('0' + v / 10);
+                call put('0' + v mod 10);
+            end;
+        end;
+    end;
 end atpos;
+
+/* On a terminal without erase-to-end, blank text through column 80.
+ * Leave the last cell of the status row alone to avoid scrolling.
+ */
+blank: procedure(x, lastcol);
+    declare (x, lastcol) byte;
+    do while x < lastcol;
+        call put(' ');
+        x = x + 1;
+    end;
+end blank;
+
+textend: procedure(x);
+    declare x byte;
+    if term(eraseol) <> 0 then call screen(eraseol);
+    else call blank(x, 80);
+end textend;
+
+statuspos: procedure;
+    call atpos(textrows, 0);
+    if term(eraseol) = 0 then do;
+        call blank(0, 79);
+        call atpos(textrows, 0);
+    end;
+end statuspos;
 
 /* The cursor stays visible during input and layout. Hide it only for paint. */
 hide: procedure;
-    if not hidden then call esc('n');
+    if not hidden then call screen(curoff);
     hidden = 1;
 end hide;
 
 show: procedure;
-    if hidden then call esc('m');
+    if hidden then call screen(curon);
     hidden = 0;
 end show;
 
-/* Output a dollar-terminated message through direct console I/O. */
+/* Only EDIX decides how much of its status bar to show. The four
+ * normal labels fit in 80 columns when each is at most six characters.
+ * For longer primary keys keep Save and Quit, with full labels in Help. */
+primary: procedure(action) address;
+    declare action byte, p address;
+    p = keybase;
+    do while term(p) <> 0;
+        if term(p) = action then return p + 1;
+        p = p + term(p + 1) + 2;
+    end;
+    return p;
+end primary;
+
+/* Put the first binding for an action in the help and status text.
+ * One-byte controls have a short and a long spelling. Other sequences
+ * use hex, as they do in the configuration file.
+ */
+legend: procedure(action, style);
+    declare (action, style, c, n) byte, p address;
+    declare digits(*) byte data('0123456789ABCDEF');
+    p = primary(action);
+    n = term(p);
+    p = p + 1;
+    c = term(p);
+    if n = 1 then if c < 32 then do;
+        if c = 27 then do;
+            call put('E'); call put('s'); call put('c');
+            return;
+        end;
+        if style = 1 then do;
+            call put('C'); call put('t'); call put('r'); call put('l'); call put('-');
+        end;
+        else call put('^');
+        call put(c + 64);
+        return;
+    end;
+    do while n <> 0;
+        c = term(p);
+        call put(digits(shr(c, 4)));
+        call put(digits(c and 15));
+        p = p + 1;
+        n = n - 1;
+    end;
+end legend;
+
+/* Bytes 1 and 2 in a message introduce a long or short key legend. */
 print: procedure(p);
-    declare p address, b based p byte;
+    declare p address, b based p byte, style byte;
     do while b <> '$';
-        call put(b);
+        if b = 1 or b = 2 then do;
+            style = b;
+            p = p + 1;
+            call legend(b, style);
+        end;
+        else call put(b);
         p = p + 1;
     end;
 end print;
 
-/* The PC console queues a VT52 pair together. Poll once after Esc so
- * a bare Esc never waits for the next keystroke. Preserve an unrelated
- * byte for the next read. Zero denotes a pair, with its suffix in scan. */
-declare (pending, scan) byte;
+/* Read control sequences through BDOS 6. The PC queues both bytes
+ * together. Serial profiles allow extra polls for each following byte.
+ * A failed prefix consumes only the matched part (e.g. bare Escape).
+ * Keep unrelated bytes for the next key, including keys typed in Find.
+ */
+declare ahead(maxkey) byte, pending byte;
 get: procedure byte;
-    declare c byte;
-    c = pending;
-    pending = 0;
-    do while c = 0;
-        c = mon2(6, waitfn);
+    declare (c, best, keep, more, n, k) byte, (p, polls) address;
+readkey:
+    if pending = 0 then do;
+        c = 0;
+        do while c = 0;
+            c = mon2(6, waitfn);
+        end;
+        ahead(0) = c;
+        pending = 1;
     end;
-    if c = 27 then do;
-        scan = mon2(6, 255);
-        if scan - 'A' < 4 then return 0;
-        if scan - 'H' < 2 then return 0;
-        if scan = 'L' then return 0;
-        pending = scan;
+    best = ahead(0);
+    keep, n = 1;
+    if best - 32 >= 95 then do;
+        best = 0;
+match:
+        more = 0;
+        p = keybase;
+        do while term(p) <> 0;
+            if term(p + 1) >= n then do;
+                k = 0;
+                do while k < n;
+                    if term(p + 2 + k) <> ahead(k) then go to miss;
+                    k = k + 1;
+                end;
+                if term(p + 1) = n then do;
+                    best = term(p);
+                    keep = n;
+                end;
+                else more = 1;
+            end;
+miss:
+            p = p + term(p + 1) + 2;
+        end;
+        if more then if n < maxkey then do;
+            if pending = n then do;
+                polls = shl(double(term(waitoff)), 4) + 1;
+                do while polls <> 0;
+                    c = mon2(6, 255);
+                    if c <> 0 then do;
+                        ahead(n) = c;
+                        pending = pending + 1;
+                        go to extend;
+                    end;
+                    polls = polls - 1;
+                end;
+                go to done;
+            end;
+extend:
+            n = n + 1;
+            go to match;
+        end;
     end;
-    return c;
+done:
+    pending = pending - keep;
+    if pending <> 0 then call move(pending, .ahead(keep), .ahead);
+    /* Consume a whole unassigned terminal key, even in Find and Help.
+     * A partial match still preserves a standalone Escape and its tail. */
+    if best = kignore then go to readkey;
+    return best;
 end get;
 
 /* Logical offsets skip the free gap. LF separates file lines in memory. */
@@ -205,7 +366,7 @@ end width;
 
 /*
  * Return the offset of the next display row, or FFFFh after the document.
- * paint selects whether to emit VT52 output or only measure the row.
+ * paint selects whether to emit terminal output or only measure the row.
  * A cursor or highlighted LF just past column 80 needs a continuation
  * cell even when the file line has no more printable characters.
  */
@@ -220,8 +381,8 @@ nextrow: procedure(p, paint) address;
         if paint then do;
             selected = (p >= first) and (p < last);
             if selected <> reverse then do;
-                if selected then call esc('p');
-                else call esc('q');
+                if selected then call screen(revon);
+                else call screen(revoff);
                 reverse = selected;
             end;
             if c = 9 then c = ' ';
@@ -235,20 +396,20 @@ nextrow: procedure(p, paint) address;
     end;
 
 rowend:
-    if reverse then call esc('q');
+    if reverse then call screen(revoff);
     /* A selected LF occupies one display cell, even after a full row. */
     if x = 80 then if p = lo then return p;
     if p < last then if p >= first then
         if ch(p) = 10 then do;
             if x = 80 then return p;
             if paint then do;
-                call esc('p');
+                call screen(revon);
                 call put(' ');
-                call esc('q');
+                call screen(revoff);
             end;
             x = x + 1;
         end;
-    if paint then if x < 80 then call esc('K');
+    if paint then if x < 80 then call textend(x);
     if p = length then return 0ffffh;
     if ch(p) = 10 then return p + 1;
     return p;
@@ -295,9 +456,9 @@ shiftrows: procedure(fromrow, torow);
     declare (fromrow, torow, y) byte;
     call hide;
     call atpos(fromrow, 0);
-    call esc('M');
+    call screen(delline);
     call atpos(torow, 0);
-    call esc('L');
+    call screen(insline);
     y = fromrow;
     do while y < torow;
         visible(y) = visible(y + 1);
@@ -327,7 +488,7 @@ status: procedure;
     shownmsg = message;
     showndirty = dirty;
     /* The editor owns 23 text rows and one status row. */
-    call atpos(textrows, 0);
+    call statuspos;
     /* 6 columns for EDIX, 12 for the 8.3 name, then the dirty flag. */
     call print(.('EDIX  $'));
     do y = 0 to 11;
@@ -336,7 +497,7 @@ status: procedure;
     if dirty then call print(.(' *  $'));
     else call print(.('    $'));
     call print(message);
-    call esc('K');
+    call screen(eraseol);
 end status;
 
 /* Reuse the next offset only when the row and its boundary survived.
@@ -365,7 +526,7 @@ echoend: procedure byte;
         cx = cx + 1;
     end;
     else do;
-        if key <> 8 then return 0;
+        if key <> kback or term(eraseol) = 0 then return 0;
         if cx = 0 then return 0;
         /* Removing the last byte of a wrapped row leaves a temporary
          * cursor row. Let draw track it until the cursor moves away. */
@@ -373,7 +534,7 @@ echoend: procedure byte;
             if ch(lo - 1) <> 10 then return 0;
         cx = rowcolumn(visible(cy), lo);
         call atpos(cy, cx);
-        call esc('K');
+        call screen(eraseol);
     end;
     do y = cy + 1 to textrows;
         if visible(y) = 0ffffh then return 1;
@@ -441,7 +602,7 @@ draw: procedure;
     do y = 0 to textrows - 1;
         if p = caret then cy = y;
         /* A one-row scroll or a split/join can preserve the entire suffix. */
-        if not shifted then if y < textrows - 1 then
+        if term(insline) <> 0 then if not shifted then if y < textrows - 1 then
             if p <> 0ffffh then if p <> visible(y) then do;
                 if p = visible(y + 1) then do;
                     call shiftrows(y, textrows - 1);
@@ -457,7 +618,7 @@ draw: procedure;
             visible(y) = p;
             call hide;
             call atpos(y, 0);
-            if p = 0ffffh then call esc('K');
+            if p = 0ffffh then call textend(0);
             else p = nextrow(p, 1);
         end;
         else if p <> 0ffffh then p = advance(y, p);
@@ -791,7 +952,7 @@ copyrange: procedure(cut);
     declare cut byte, (n, caret, p, size) address;
     n = last - first;
     if n = 0 then do;
-        message = .('Ctrl-B then move$');
+        message = .(1,kmark,' then move$');
         return;
     end;
     size = length;
@@ -933,19 +1094,19 @@ end matchat;
 /*
  * Read a search string on the status line. Ctrl-S toggles case matching,
  * Enter accepts (an empty string keeps the previous pattern), Esc or
- * Ctrl-Q cancels. The cursor keys return zero and are ignored.
+ * Ctrl-Q cancels. Navigation actions are ignored.
  */
 prompt: procedure byte;
     declare (c, k, n, mode) byte;
     /* A cancelled prompt must leave repeat search unchanged. */
     mode = exactcase;
-    if key = 4 then mode = 0;  /* Ctrl-D ignores case. */
+    if key = kfold then mode = 0;  /* Ctrl-D ignores case. */
     n = 0;
     shownmsg = 0;
     /* Only a case change alters the prompt prefix. Echo edits in place. */
 repaint:
     call hide;
-    call atpos(textrows, 0);
+    call statuspos;
     call print(.('Find $'));
     if mode then call print(.('(exact case): $'));
     else call print(.('(any case): $'));
@@ -954,17 +1115,17 @@ repaint:
         call put(typed(k));
         k = k + 1;
     end;
-    call esc('K');
+    call screen(eraseol);
     call show;
     do while 1;
         c = get;
-        if c = 27 then return 0;
-        if c = 17 then return 0;
+        if c = kcancel then return 0;
+        if c = kquit then return 0;
         if n > findmax then do;
             /* Drain an overlong paste without accepting its prefix. */
-            if c = 13 then return 0;
+            if c = kenter then return 0;
         end;
-        else if c = 13 then do;
+        else if c = kenter then do;
             exactcase = mode;
             if n <> 0 then do;
                 call move(n, .typed, .pat);
@@ -972,15 +1133,16 @@ repaint:
             end;
             return 1;
         end;
-        else if c = 19 then do;
+        else if c = ksave then do;
             mode = not mode;
             go to repaint;
         end;
-        else if c = 8 or c = 127 then do;
+        else if c = kback or c = kdel then do;
             if n > 0 then do;
                 n = n - 1;
-                call esc('D');
-                call esc('K');
+                if term(eraseol) = 0 then go to repaint;
+                call screen(backone);
+                call screen(eraseol);
             end;
         end;
         else if c - 32 < 95 then do;
@@ -1002,7 +1164,7 @@ end prompt;
 search: procedure(d);
     declare d byte, (p, n, size) address, wrapped byte;
     if patlen = 0 then do;
-        message = .('Ctrl-F to find$');
+        message = .(1,kfind,' to find$');
         return;
     end;
     /* The literal pattern survives prompt cancellation. Fold it once,
@@ -1108,7 +1270,8 @@ pstart:
     if ident = 1041h then lrbc = 1;
 /* ENDIF */
 
-    /* Install a private DMA buffer and size the text arena at startup. */
+    /* The CP/M-80 adapter has already checked that maxb exceeds
+     * .memory before letting PL/M use its stack or variables. */
     call mon1(26, .dma);
     hi, arena, limit = maxb - .memory;
     lo, cliplen = 0;
@@ -1117,11 +1280,15 @@ pstart:
         call print(.('Cannot load complete file$'));
         go to finish;
     end;
+    call screen(initcode);
     call seek(0);
     top = 0;
     dirty, quitting, patlen, exactcase, pending, hidden, showndirty = 0;
     goal = 255;
-    message = .('Ctrl-S save  Ctrl-Q quit  Ctrl-B select  Ctrl-L help$');
+    if term(primary(ksave)) > 3 or term(primary(kquit)) > 3
+        or term(primary(kmark)) > 3 or term(primary(khelp)) > 3 then
+        message = .(1,ksave,' save  ',1,kquit,' quit$');
+    else message = .(1,ksave,' save  ',1,kquit,' quit  ',1,kmark,' select  ',1,khelp,' help$');
 refresh:
     /* Both startup and Help return to an unpainted text window. */
     motion, continuation = 0;
@@ -1135,76 +1302,77 @@ refresh:
         key = get;
         oldsize = length;
         prevpos = lo;
-        /* A VT52 pair, End or Page Down can reuse the painted rows. */
-        motion = 1;
-        if key <> 10 then if key <> 0 then do;
-            goal = 255;
-            motion = key = 26;
-        end;
-        if key <> 17 then quitting = 0;
-        if key = 17 then do;
+        /* Insert is ignored. Like the original PC ESC L it can reuse
+         * already painted selection rows, just like a cursor key. */
+        motion = (key >= kup) and (key <= kins);
+        if key <> kup and key <> kdown and key <> kpgup and key <> kpgdn then goal = 255;
+        if key <> kquit then quitting = 0;
+        if key = kquit then do;
             if not dirty or quitting then do;
                 call hide;
-                call esc('E');
+                call screen(clearcode);
                 call show;
+                call screen(exitcode);
                 go to finish;
             end;
             quitting = 1;
-            message = .('Unsaved edits - Ctrl-Q to discard$');
+            message = .('Unsaved edits - ',1,kquit,' to discard$');
         end;
-        else if key = 12 then do;
+        else if key = khelp then do;
             call hide;
-            call esc('E');
-            call print(.('EDIX Help   ^ = Ctrl',13,10,13,10,
-                '^S Save   ^Q Quit twice to discard',13,10,
-                'Arrows   Home/End   PgUp/PgDn',13,10,
-                'Backspace deletes left, Del at cursor',13,10,13,10,
-                '^B Mark   Esc Clear   ^C Copy   ^X Cut   ^V Paste',13,10,
-                '^F Find (16 max)   ^D Ignore case',13,10,
-                '^N Next   ^P Previous',13,10,
-                'In Find: ^S Case   Esc/^Q Cancel',13,10,13,10,
+            call screen(clearcode);
+            call print(.('EDIX Help   ^ = Ctrl   Sequences in hex',13,10,13,10,
+                2,ksave,' Save   ',2,kquit,' Quit twice to discard',13,10,
+                2,kup,' Up   ',2,kdown,' Down   ',2,kleft,' Left',13,10,
+                2,kright,' Right   ',2,khome,' Home   ',2,kend,' End',13,10,
+                2,kpgup,' Page up   ',2,kpgdn,' Page down',13,10,
+                2,kback,' Backspace   ',2,kdel,' Delete',13,10,13,10,
+                2,kmark,' Mark   ',2,kcancel,' Clear',13,10,
+                2,kcopy,' Copy   ',2,kcut,' Cut   ',2,kpaste,' Paste',13,10,
+                2,kfind,' Find (16 max)   ',2,kfold,' Ignore case',13,10,
+                2,knext,' Next   ',2,kprev,' Previous',13,10,
+                'In Find: ',2,ksave,' Case   ',2,kcancel,'/',2,kquit,' Cancel',13,10,13,10,
                 'Any key to return$'));
             call show;
             key = get;
             go to refresh;
         end;
-        else if key = 2 or key = 27 then do;
+        else if key = kmark or key = kcancel then do;
             if marking then do;
                 marking = 0;
                 message = .('Selection cleared$');
             end;
-            else if key = 2 then do;
+            else if key = kmark then do;
                 marking = 1;
                 anchor = lo;
-                message = .('Ctrl-C copy  Ctrl-X cut$');
+                message = .(1,kcopy,' copy  ',1,kcut,' cut$');
             end;
         end;
-        else if key = 3 or key = 24 then call copyrange(key = 24);
-        else if key = 22 then do;
+        else if key = kcopy or key = kcut then call copyrange(key = kcut);
+        else if key = kpaste then do;
             if cliplen = 0 then message = .('Clipboard empty$');
             else call replace(cliplen, 1, 0);
         end;
-        else if key = 19 then call save;
-        else if key = 6 or key = 4 then do;
+        else if key = ksave then call save;
+        else if key = kfind or key = kfold then do;
             if prompt then call search(1);
             else message = .('Search cancelled$');
         end;
-        else if key = 14 then call search(1);
-        else if key = 16 then call search(0);
-        else if key = 0 then do;
-            if scan > 'B' then if scan <> 'I' then goal = 255;
-            if scan <= 'B' then call vertical(scan = 'B', 1);
-            if scan = 'C' then if lo < length then call seek(lo + 1);
-            if scan = 'D' then if lo > 0 then call seek(lo - 1);
-            if scan = 'H' then call seek(beginline(lo));
-            if scan = 'I' then call vertical(0, textrows);
+        else if key = knext then call search(1);
+        else if key = kprev then call search(0);
+        else if key = kup or key = kdown then call vertical(key = kdown, 1);
+        else if key = kpgup or key = kpgdn then call vertical(key = kpgdn, textrows);
+        else if key = kright then do;
+            if lo < length then call seek(lo + 1);
         end;
-        /* The console sends Ctrl-Z for End and LF for Page Down. */
-        else if key = 26 then call seek(endline(lo));
-        else if key = 10 then call vertical(1, textrows);
-        else if key = 8 or key = 127 then do;
+        else if key = kleft then do;
+            if lo > 0 then call seek(lo - 1);
+        end;
+        else if key = khome then call seek(beginline(lo));
+        else if key = kend then call seek(endline(lo));
+        else if key = kback or key = kdel then do;
             if first <> last then call replace(0, 0, 0);
-            else if key = 8 then do;
+            else if key = kback then do;
                 if lo > 0 then do;
                     lo = lo - 1;
                     if top > lo then top = lo;
@@ -1217,8 +1385,9 @@ refresh:
                 call replace(0, 0, 0);
             end;
         end;
-        else if key = 13 or key = 9 or key >= 32 then do;
-            if key = 13 then key = 10;
+        else if key = kenter or key = ktab or key >= 32 then do;
+            if key = kenter then key = 10;
+            else if key = ktab then key = 9;
             call replace(1, 0, key);
         end;
     end;

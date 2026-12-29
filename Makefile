@@ -14,7 +14,7 @@ clean:
 	$(MAKE) -C kernel clean
 	$(MAKE) -C commands clean
 	$(MAKE) -C media clean
-	$(RM) $(OS_IMGS) $(DEV_IMGS) disks.zip disks.tmp.zip
+	$(RM) $(OS_IMGS) $(DEV_IMGS) disks.zip disks.tmp.zip edix.zip edix.tmp.zip
 
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),cpm80-$(s).img)
@@ -29,7 +29,17 @@ $(addprefix media/,$(OS_IMGS) $(DEV_IMGS)): | media
 $(OS_IMGS) $(DEV_IMGS): %: media/%
 	cp $< $@
 
-dist: images
+# Keep the editor kit separate from the boot and development floppies.
+# Both programs come from the normal command build. ZIP -k emits DOS names.
+EDIX = commands/edix
+EDPROFILES = ibmpc.cfg vt52.cfg vt100.cfg ansi.cfg adm3a.cfg h19.cfg tvi925.cfg kaypro.cfg
+EDFILES = $(EDPROFILES) readme.txt LICENSE.md
+edix.zip: commands $(addprefix $(EDIX)/,$(EDFILES)) Makefile
+	$(RM) edix.tmp.zip
+	cd $(EDIX) && zip -qk ../../edix.tmp.zip edix.com edconf.com $(EDFILES)
+	mv edix.tmp.zip $@
+
+dist: images edix.zip
 	$(RM) disks.tmp.zip
 	zip -q disks.tmp.zip $(OS_IMGS) $(DEV_IMGS) README.md images/cpm80.png images/mbasic80.png LICENSE*.md tools/pack_floppy_order.py kernel/cpm80.sys kernel/cpmboot.sys
 	zip -qj disks.tmp.zip media/diskdefs media/cpm80.cfg media/cpm80
