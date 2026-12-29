@@ -9,7 +9,8 @@ Releases include ready-to-boot disk images. The distribution builds from source.
 - The V20/V30 runs 8080 code directly with 80 KiB of RAM. The resident Z80 interpreter requires 84 KiB.
 - Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
 - For Turbo Pascal, type `RUNZ80 TURBO`. The launcher is `RUNZ80.COM` on CP/M-80 and `RUNZ80.CMD` on CP/M-816. Use `.ZPM` to distinguish Z80 programs from 8080 programs with the same name.
-- The CCP supports command-line editing, recall and command lookup in user 0. EDIX provides full-screen text editing.
+- The CCP supports command-line editing, recall and command lookup in user 0.
+- The EDIX full-screen editor is also [distributed independently for other CP/M-80 systems](#edix-for-other-cpm-80-systems) in `edix.zip`.
 - CP/M-80 can read and write CP/M-86 disks and format floppies. HDMAINT prepares bootable hard disks directly from CP/M-80.
 - Releases include ready-to-boot images in `disks.zip` and fixes from a detailed code review.
 
@@ -42,6 +43,21 @@ Releases include ready-to-boot disk images. The distribution builds from source.
 - Put the PCE IBM PC/XT and VGA ROMs in `media/rom/` or set `PCE_ROM_DIR`.
 - Run `./media/cpm80 320` from the repository root. Use `720` or `1440` for the other images. The launcher reads `media/cpm80.cfg`.
 - At the prompt, try `VER80`, `HELP80` or `HELP80 USER`.
+
+### EDIX for other CP/M-80 systems
+
+Use `edix.zip` to install EDIX on an existing CP/M-80 system without installing
+the IBM PC disk images. The kit includes `EDIX.COM`, the `EDCONF.COM`
+configurator and eight terminal profiles for an 80-column, 24-row display.
+The default is the IBM PC VT52 console.
+
+Copy both programs and the matching `.CFG` file to a writable CP/M disk.
+For a VT100, run `EDCONF EDIX.COM VT100.CFG` at the CP/M prompt.
+This stores the screen codes and key bindings in `EDIX.COM`. Once configured,
+only `EDIX.COM` is needed to run the editor.
+
+See `README.TXT` in the kit or the [EDIX guide](commands/edix/README.md)
+for the supported terminals and instructions for customizing a profile.
 
 ## Boot
 
