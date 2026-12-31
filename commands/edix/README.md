@@ -7,7 +7,7 @@ unsaved edits and the last message.
 Run `EDIX filename` with one unambiguous 8.3 name, optionally prefixed
 by a drive letter as in `EDIX A:NOTES.TXT`. A missing file starts an empty
 buffer. EDIX rejects names shortened by the command processor, extra
-arguments, wildcards and the reserved extensions `.BAK` and `.$$$`.
+arguments, wildcards and the reserved extensions `.$$$` and `.$$B`.
 
 ## Configuring a terminal
 
@@ -86,6 +86,9 @@ Use `make -f Makefile.cpm86 clean` to remove the 86 build.
 
 After `make kernel` at the project root, run `make -C commands/edix test`.
 TNYLPO checks screen bytes, key bindings, parser errors and disk contents.
+[test_sessions.py](tests/test_sessions.py) runs 400 random editing sessions and
+compares the screen, cursor and saved text with an independent model. It takes
+a first seed and a count, so a reported session can be repeated alone.
 EDCONF runs with an 18 KiB emulated system for the profile checks.
 [LIMIT.ASM](tests/limit.asm) lowers the TPA ceiling for private copies of
 both programs. A memory dump verifies that they reject insufficient
@@ -117,6 +120,9 @@ key to return to the same selection and cursor position.
 The cursor keys arrive as VT52 escape pairs (`ESC A`/`B`/`C`/`D`, `ESC H`
 for Home, `ESC I` for Page Up), as sent by the PC console. Long lines wrap at
 column 80, and tabs are shown to 8-column stops.
+
+While more keys are waiting, EDIX skips up to 10 consecutive screen updates
+so a held key does not run on after its release.
 
 ### Editing
 
@@ -177,13 +183,23 @@ becomes the selection, so typing replaces it.
 | Ctrl-S | Save. Does nothing if an existing file is unchanged. A new file is created even when empty. |
 | Ctrl-Q | Quit. With unsaved edits, press Ctrl-Q a second time to discard them. |
 
-Saving writes a `.$$$` file first and keeps the previous version as `.BAK`
-until the new file is in place. The backup is then deleted. If a stray `.$$$`
-or `.BAK` file already exists, the save is refused.
+Saving writes a `.$$$` file first and renames the previous version to `.$$B`
+until the new file is in place. That copy is then deleted. Files with these
+extensions left by an interrupted save are replaced, so EDIX does not open
+them for editing. A `.BAK` file is never touched. The disk needs room for both
+versions during the save.
 
-EDIX preserves an unterminated final line. It refuses to save a read-only
-destination and retains the SYS and user attribute bits on replacement.
-Before replacing an existing file, EDIX rereads it and checks its CRC-32
-against the version opened or last saved. A changed or missing file leaves
-the edits in memory. This is an optimistic check using CP/M file operations,
-which do not provide an atomic compare-and-replace.
+EDIX preserves an unterminated final line and retains the SYS and user
+attribute bits on replacement. After any refused or failed save the text
+stays in memory.
+
+| Message | Meaning |
+| --- | --- |
+| `No changes` | The file is already saved. |
+| `File exists - Ctrl-S replaces` | A new document's name has since appeared on the disk. Press Ctrl-S again to replace that file. |
+| `Read-only file` | The document has the R/O attribute. |
+| `Scratch file is read-only` | A leftover `.$$$` or `.$$B` file has the R/O attribute. |
+| `Disk changed or read-only` | BDOS has write-protected the drive. |
+| `Saved; backup retained` | The new file is in place and the previous version remains as `.$$B`. |
+
+EDIX does not check whether another program changed the file since it was opened.

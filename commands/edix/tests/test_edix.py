@@ -110,6 +110,9 @@ with tempfile.TemporaryDirectory() as work:
         run(*copy, 'plain.txt', '0:' + name + '.txt')
         run('cpmchattr', '-T', 'raw', '-f', 'cpm86-320', 'logical.img',
             flag, '0:' + name + '.txt')
+    # BDOS 28 write-protects the current disk until the next warm boot.
+    (folder / 'protect.com').write_bytes(bytes.fromhex('0e 1c cd 05 00 c9'))
+    run(*copy, 'protect.com', '0:PROTECT.COM')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     with guest(folder) as console:
         console.wait('A>', prompt=True)
@@ -235,12 +238,26 @@ with tempfile.TemporaryDirectory() as work:
                 console.wait('Unsaved edits')
                 keys('+Ctrl q -Ctrl')
             console.wait('A>', prompt=True)
+        # A write would end EDIX with a BDOS error and lose the text.
+        console.command('protect')
+        console.wait('A>', prompt=True)
+        console.command('edix clip.txt')
+        console.wait('Ctrl-S save')
+        keys('z', '+Ctrl s -Ctrl')
+        console.wait('Disk changed or read-only')
+        keys('q')
+        assert console.wait('zqfirst').startswith('zqfirst'), 'text kept after a refused save'
+        keys('+Ctrl q -Ctrl')
+        console.wait('Unsaved edits')
+        keys('+Ctrl q -Ctrl')
+        console.wait('A>', prompt=True)
+        print('PASS EDIX V20 write-protected disk keeps the text')
     run(sys.executable, twist, 'untwist', 'boot.img', 'readback.img')
     directory = subprocess.check_output(
         ['cpmls', '-T', 'raw', '-f', 'cpm86-320', '-A', 'readback.img'],
         cwd=folder, text=True).lower().splitlines()
     assert any('s' in line.split()[0] for line in directory if line.endswith(' hidden.txt'))
-    assert not any(line.endswith(('.$$$', '.bak')) for line in directory)
+    assert not any(line.endswith(('.$$$', '.$$b', '.bak')) for line in directory)
     if restore:
         assert any('s' in line.split()[0] for line in directory if line.endswith(' edix.com'))
         # cpmls -A shows SYS and archive flags. Read-only is a mode bit

@@ -69,7 +69,7 @@ before and after testing.
 | `make -C kernel test` | H86 layout and loaded bytes, isolated module builds, and historical CCP and BDOS comparisons against `base/movcpm1.com`. |
 | `make -C commands test` | Every command's local test, including the independent DFORM and HDMAINT builds. |
 | `make -C commands/ed test` | One local command, here the editor and its backup file. |
-| `make -C commands/edix test` | Factory and restored IBM PC regressions, configuration validation, TNYLPO traces and a private PCE boot for each terminal profile. |
+| `make -C commands/edix test` | Factory and restored IBM PC regressions, configuration validation, TNYLPO traces, random editing sessions, save checks and a private PCE boot for each terminal profile. |
 | `make -C tests test` | Boot and selector, console, batch, printer, serial and GO80/GO86 integration. Run `make -C tests clean` after invoking this subdirectory directly. |
 
 TNYLPO runs 8080 programs that need only CP/M services. PCE runs the

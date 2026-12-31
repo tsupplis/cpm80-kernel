@@ -68,7 +68,8 @@ clean:
 KERNEL ?= ../../kernel/tests/work
 PROFILES = ibmpc vt52 vt100 ansi adm3a h19 tvi925 kaypro
 test: all $(KERNEL)/os.img $(KERNEL)/pce.cfg $(addsuffix .cfg,$(PROFILES)) \
-      tests/limit.asm tests/test_edix.py tests/test_display.py tests/test_profiles.py ../../tests/test_cpmboot.py
+      tests/limit.asm tests/test_edix.py tests/test_display.py tests/test_profiles.py \
+      tests/test_save.py tests/test_sessions.py ../../tests/test_cpmboot.py
 	@set -e; mkdir -p tests/work; trap '$(RM) -r tests/work' EXIT; \
 	export TMPDIR="$(CURDIR)/tests/work" PYTHONOPTIMIZE=0; \
 	cp tests/limit.asm tests/work/; \
@@ -82,6 +83,11 @@ test: all $(KERNEL)/os.img $(KERNEL)/pce.cfg $(addsuffix .cfg,$(PROFILES)) \
 		python3 -B tests/test_profiles.py "$$profile"; \
 	done; \
 	python3 -B tests/test_display.py tests/work/ibmpc.com; \
+	python3 -B tests/test_save.py; \
+	for seed in 0 100 200 300; do \
+		python3 -B tests/test_sessions.py $$seed 100 & jobs="$$jobs $$!"; \
+	done; \
+	for job in $$jobs; do wait $$job; done; \
 	python3 -B tests/test_edix.py "$(KERNEL)/os.img"; \
 	python3 -B tests/test_edix.py "$(KERNEL)/os.img" --restore; \
 	for profile in $(PROFILES); do \

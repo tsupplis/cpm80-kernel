@@ -369,7 +369,7 @@
   wrapping preserves the line breaks in the saved file.
   Ctrl-S saves. Ctrl-Q quits; press it again to discard unsaved edits.
   Text must fit in memory. EDIX reads LF or CR/LF and saves CP/M text.
-  Extensions BAK and $$$ are reserved for file replacement.
+  Extensions $$$ and $$B are reserved for file replacement.
 
   ///1era
 

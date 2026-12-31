@@ -45,7 +45,7 @@ def edit(text, keys, expected, quit_key=QUIT):
     actual, marker, padding = path.read_bytes().partition(EOF)
     assert marker and actual == expected, (profile, keys, actual, expected)
     assert b'Saved' in out and b'Unsaved edits' not in out, (profile, keys)
-    assert not (work / 'test.bak').exists() and not (work / 'test.$$$').exists()
+    assert not (work / 'test.$$b').exists() and not (work / 'test.$$$').exists()
     return out
 
 
