@@ -306,15 +306,26 @@ lineold:
 	ret
 
 linehide:
+	cmp	edhidden,0
+	jne	linedone
+	inc	edhidden
+	push	ax
+	push	cx
 	mov	ax,CURCUR
 	mov	edshape,ax
 	mov	cx,CURLOFF
 	jmps	lineshape
 lineshow:
+	cmp	edhidden,0
+	je	linedone
+	dec	edhidden
+	push	ax
+	push	cx
 	mov	cx,edshape
 lineshape:
 	; Keep editor state across the ROM cursor call.
 	push	bx
+	push	dx
 	push	si
 	push	bp
 	push	es
@@ -322,7 +333,11 @@ lineshape:
 	pop	es
 	pop	bp
 	pop	si
+	pop	dx
 	pop	bx
+	pop	cx
+	pop	ax
+linedone:
 	ret
 linekey:
 	mov	edkeys,1
@@ -330,6 +345,7 @@ linekey:
 	mov	edkeys,0
 	ret
 edkeys	db	0
+edhidden db	0	; cursor switched off by linehide
 edshape	dw	0
 	endif
 

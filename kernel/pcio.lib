@@ -38,7 +38,7 @@ editkey:	; AL = key. Caller saves all live registers.
 	org	vidorg+15
 editmode:	; CF = fallback, AL = column. Preserves BX, DX and ES.
 	org	vidorg+18
-edithide:	; Hide and show preserve BX, SI, BP and ES.
+edithide:	; Hide and show are idempotent and preserve all registers.
 	org	vidorg+21
 editshow:
 	org	vidorg+24

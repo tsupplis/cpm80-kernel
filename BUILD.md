@@ -244,7 +244,7 @@ checkout and repeat for the relevant files below. Check local changes with
 | EXP source in `kernel/` | CP/M-80 counterpart in `kernel/` |
 | --- | --- |
 | `pcbioexp.a86` keyboard and video from `KEYSTAT` through `VIDCOM1`, tables from `PFKSCAN` through `ESCJMP` | `pcvideo.a86` keeps the VT52 handlers and tables. Mode setup, status row and device routing are local. |
-| `lineedit.lib` from `le_edit` through `rl_copy` | `lineedit.a86` uses the same editing algorithm. Check `ed_put`, `ed_stored` and `ed_prev` together. Keyboard translation lives in `pcvideo.a86`. LIST shares the screen, so the editor echoes each character once. |
+| `lineedit.lib` from `le_edit` through `rl_copy` | `lineedit.a86` uses the same editing algorithm. Check `ed_put`, `ed_stored` and `ed_prev` together. CP/M-80 redraws from the first changed byte (`ed_redraw` takes it in CX) and switches the cursor off for a repaint or a move of several cells; EXP still redraws the whole line. Keyboard translation lives in `pcvideo.a86`. LIST shares the screen, so the editor echoes each character once. |
 | `bdosexp.a86` and `pcbioexp.a86` at `INITHOOK` | The PC build of `bdos.asm` calls the BIOS services declared in `map80.lib`. Function 10 owns fallback. Function 32 sends user changes to video. |
 | `pcfloppy.lib` and `pcbioexp.a86` at `CHK_CACHE` | `cpm80.a86` uses `fdselect`, `fdchs`, `getrec` and `diskio`. Writes finish synchronously. EXP can defer dirty tracks. |
 | `pcbioexp.a86` at `CHKCPMPAR`, `HD_CAPACITY` and `CALC_PHYSEC_HDD` | `pchdisk.a86` uses `mount`, `capacity` and `translate` with local label checks and 8080 allocation limits. |

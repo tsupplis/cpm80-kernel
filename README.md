@@ -136,6 +136,7 @@ The CCP and programs using BDOS function 10 share the CP/M-86 EXP editing keys.
 
 - The CCP accepts 127 characters. Editing and Return still work at the limit.
 - Recall respects the application's buffer size. Ctrl-U and empty lines preserve the previous entry.
+- Only the text from the first changed character is redrawn. The cursor is off while text is repainted or the cursor moves several cells.
 - Raw input retains VT52 and function-key mappings. With wrapping off or an escape sequence pending, BDOS uses the original CP/M 2.2 line editor.
 
 ## Printing and serial transfers

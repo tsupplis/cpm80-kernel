@@ -225,6 +225,37 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                 send('key ' + name + '\nc 20000')
             wait('xxxcy', at_cursor=True)
             send('key +Ctrl u -Ctrl\nc 20000')
+            # A repaint or a move of several cells happens with the cursor
+            # off, and Backspace at the end costs a few ROM video calls.
+            def video(tail, *keys):
+                """Press keys; return (ROM video calls, those made with the cursor showing)."""
+                log = folder / 'pce.log'
+                start = log.stat().st_size
+                for name in keys:
+                    send('key ' + name + '\nc 20000')
+                wait(tail, at_cursor=True, timeout=6)
+                calls = exposed = 0
+                showing = True
+                for ah, cx in re.findall(r'int 10 \[AX=([0-9A-F]{2})[0-9A-F]{2} BX=[0-9A-F]{4} CX=([0-9A-F]{4})',
+                                         log.read_bytes()[start:].decode('latin1')):
+                    if ah == '01':
+                        showing = not int(cx, 16) & 0x2000
+                    elif ah in ('02', '09', '0A', '0E'):
+                        calls += 1
+                        exposed += showing
+                assert showing, ('cursor left off', keys)
+                return calls, exposed
+            for keyname in ['a'] * 95 + list('bcdef'):
+                send('key ' + keyname + '\nc 20000')
+            wait('bcdef', at_cursor=True)
+            send('log int 10 ax')
+            for case, keys, tail in (('Home', ['Home'], 'bcdef'), ('insert', ['z'], 'bcdef'),
+                                     ('Backspace', ['Backspace'], 'bcdef'), ('End', ['End'], 'bcdef')):
+                calls, exposed = video(tail, *keys)
+                assert exposed <= 2, (case, calls, exposed)
+            calls, exposed = video('bcde', 'Backspace')
+            assert calls <= 8, ('Backspace at end', calls, exposed)
+            send('key +Ctrl u -Ctrl\nc 20000')
             command('field80')
             wait('FIELDS>', at_cursor=True)
             for name in ('a', 'b', 'c', 'd', 'a', 'b', 'd', 'Left', 'c', 'b', 'c', 'd', 'Home', 'a', 'z'):
@@ -457,8 +488,8 @@ def check_list_echo():
         i = lines.index('A>echo80')
         assert lines[i+1:i+5] == ['PLAIN>ac', 'RESULT=ac', 'EDIT>ac', 'RESULT=ac'], screen
         # The original reader prints accepted keystrokes, the enhanced one
-        # echoes its backspaces and repaint. Direct LIST sends only to LPT1.
-        assert (c.folder / 'printer.txt').read_bytes() == b'abcab\b\ba \bc!'
+        # echoes its backspace as back, erase, back. Direct LIST sends only to LPT1.
+        assert (c.folder / 'printer.txt').read_bytes() == b'abcab\b \bc!'
 
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
