@@ -16,7 +16,8 @@ work/%.com: %.asm $(ASM80) Makefile
 
 test: all ../runz80.com ../../pip/pip.com ../../ver80/ver80.com \
       $(KERNEL)/os.img $(KERNEL)/pce.cfg test_runz80.py ../../../tests/test_cpmboot.py
-	$(PYTHON) -B test_runz80.py --ram 80
+	$(PYTHON) -B test_runz80.py --ram 84
+	$(PYTHON) -B test_runz80.py --ram 85
 	$(PYTHON) -B test_runz80.py --ram 640
 
 clean:

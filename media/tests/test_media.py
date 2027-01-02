@@ -9,6 +9,21 @@ import tempfile
 from test_cpmboot import ROOT, attach_roms, guest
 
 
+MINIMUM_RAM = 81    # KiB; the kernel refuses to start below it
+
+
+def check_refusal(folder, size):
+    """One KiB below the minimum the kernel must stop before using the bank."""
+    shutil.copyfile(ROOT / 'media' / f'cpm80-{size}.img', folder / 'boot.img')
+    attach_roms(folder)
+    cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', rf'\g<1>{MINIMUM_RAM - 1}K',
+                         (ROOT / 'media/cpm80.cfg').read_text())
+    assert count == 1, 'Expected one RAM definition in cpm80.cfg'
+    (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
+    with guest(folder) as console:
+        console.wait(f'CP/M-80 requires {MINIMUM_RAM}K RAM.')
+
+
 def check_media(folder, size, minimum_ram=False):
     """Boot the shipped pair using the distributed machine configuration.
 
@@ -22,7 +37,7 @@ def check_media(folder, size, minimum_ram=False):
     attach_roms(folder)
     cfg = (root / 'media/cpm80.cfg').read_text()
     if minimum_ram:
-        cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', r'\g<1>80K', cfg)
+        cfg, count = re.subn(r'(ram\s*\{[^}]*\bsize\s*=\s*)\d+K', rf'\g<1>{MINIMUM_RAM}K', cfg)
         assert count == 1, 'Expected one RAM definition in cpm80.cfg'
     cfg += f'\ndisk {{ drive=0 type="auto" file="cpm80-{size}.img" }}\n'
     cfg += f'disk {{ drive=1 type="auto" file="cpm80-{size}-dev.img" }}\n'
@@ -75,7 +90,7 @@ def check_media(folder, size, minimum_ram=False):
             console.wait('A>', prompt=True)
         if size == 320:
             # Time varies by host. Check the actual B: sector transfers while
-            # loading BASIC, including the single-sector path on an 80K PC.
+            # loading BASIC, including the single-sector path at minimum RAM.
             console.send('log int 13 1')
             console.command('b:mbasic80')
             screen = console.wait('Ok', at_cursor=True)
@@ -105,3 +120,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as work:
         check_media(Path(work), size, minimum_ram='--minimum' in sys.argv)
     print(f'PASS {size}K release pair, boot, disk access and cross-drive copy')
+    if '--minimum' in sys.argv:
+        with tempfile.TemporaryDirectory() as work:
+            check_refusal(Path(work), size)
+        print(f'PASS {size}K boot refused with {MINIMUM_RAM - 1} KiB RAM')

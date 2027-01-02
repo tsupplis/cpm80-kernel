@@ -215,26 +215,27 @@ ed_notx:
 	jne	ed_notu
 	call	ed_newline
 	xor	bx,bx
-	mov	ed_pos[bp],0
+	mov	ed_pos[bp],bx
 	jmp	ed_read
 ed_notu:
 	cmp	dl,ctlr
 	jne	ed_notr
+	push	ed_pos[bp]		; the retyped line keeps its cursor
 	call	ed_newline
-	jmp	ed_retype
+	jmps	ed_kept
 ed_notr:
 	cmp	dl,ctle
 	jne	ed_insert
-	mov	dl,cr
-	call	ed_raw
-	mov	dl,lf
-	call	ed_raw
+	push	ed_pos[bp]		; the new row starts below the whole text
+	call	ed_tail
+	call	ed_crlf
 	xor	ax,ax
 	mov	ed_origin[bp],ax
 	mov	ed_col[bp],ax
 	mov	ed_end[bp],ax
 	mov	le_column,al
-
+ed_kept:
+	pop	ed_pos[bp]
 	jmp	ed_retype
 
 ed_insert:
@@ -251,10 +252,11 @@ ed_notp:
 	cmp	prompt,0
 	je	ed_store
 ed_abort:
-	mov	dl,'^'
-	call	ed_raw
-	mov	dl,'C'
-	call	ed_raw
+; ^C follows the whole text, so the next prompt starts below it.
+	call	ed_tail
+	mov	dl,3
+	call	ed_echo
+	call	editshow
 	mov	sp,bp
 	pop	bp
 	mov	al,1
@@ -439,11 +441,16 @@ ed_finish:
 
 ; Move to the end of the line by replaying the text right of the cursor.
 ed_tail:
+	mov	ax,bx
+	sub	ax,ed_pos[bp]
+	cmp	ax,1
+	jbe	ed_tail_step
+	call	edithide
+ed_tail_step:
 	cmp	bx,ed_pos[bp]
 	je	ed_tail_done
-	call	edithide
 	call	ed_step
-	jmps	ed_tail
+	jmps	ed_tail_step
 ed_tail_done:
 	ret
 
@@ -597,13 +604,12 @@ ed_erased:
 
 ed_newline:
 ; Preserve the historical #/newline retype convention and prompt indent.
+; '#' follows the whole text, so the new row starts below it.
+	call	ed_tail
 	call	edithide
 	mov	dl,'#'
 	call	ed_raw
-	mov	dl,cr
-	call	ed_raw
-	mov	dl,lf
-	call	ed_raw
+	call	ed_crlf
 	mov	cx,ed_origin[bp]
 	jcxz	ed_nldone
 	mov	dl,' '
@@ -613,9 +619,16 @@ ed_indent:
 ed_nldone:
 	mov	ax,ed_origin[bp]
 	mov	le_column,al
-	mov	ed_col[bp],0
-	mov	ed_end[bp],0
+	xor	ax,ax
+	mov	ed_col[bp],ax
+	mov	ed_end[bp],ax
 	ret
+
+ed_crlf:
+	mov	dl,cr
+	call	ed_raw
+	mov	dl,lf
+	jmp	ed_raw
 
 ; BX=line length, DI=caller buffer; preserve all registers
 ;-----------------------------------------------------------------------------

@@ -32,7 +32,7 @@ def check(folder, ram, foreign):
     if foreign:
         run('cpmrm', '-f', 'cpm86-320', 'logical', '0:cpm.sys')
         run('cpmcp', '-f', 'cpm86-320', 'logical', foreign, '0:cpm.sys')
-    elif ram >= 84:
+    elif ram >= 85:
         # 0100h..E0FFh. Jump to the last record to prove it was loaded.
         # At E080h print the message at E08Bh with BDOS 9 and warm boot.
         image = bytearray(56 * 1024)
@@ -56,8 +56,8 @@ def check(folder, ram, foreign):
             con.wait(marker, prompt=True)
         if foreign:
             command('runz80 test', 'RUNZ80 requires CP/M-80 for NEC V20 with Z80 support.')
-        elif ram < 84:
-            command('runz80 test', 'RUNZ80 requires 84 KiB RAM.')
+        elif ram < 85:
+            command('runz80 test', 'RUNZ80 requires 85 KiB RAM.')
         else:
             for cmd in ('runz80 runz80.com', 'runz80 runz80.com missing'):
                 con.command(cmd)
@@ -93,7 +93,7 @@ def check(folder, ram, foreign):
             expect('runz80 large', 'RUNZ80: bad load.')
             expect('runz80 names one', 'ONE        |           | ONE')
             assert not failures, failures
-    if not foreign and ram >= 84:
+    if not foreign and ram >= 85:
         run('python3', twist, 'untwist', 'os.img', 'result')
         run('cpmcp', '-f', 'cpm86-320', 'result', '0:proof.com', 'proof.com')
         assert (folder / 'proof.com').read_bytes() == (folder / 'test.com').read_bytes()

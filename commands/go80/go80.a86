@@ -21,7 +21,7 @@ start:	mov	ax,cs
 	cmp	al,0ffh
 	je	nocpu
 	int	12h
-	cmp	ax,80
+	cmp	ax,81
 	jb	nomem
 	; Refuse to overwrite the running command with the warm request.
 	mov	ax,cs

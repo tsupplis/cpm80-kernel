@@ -338,7 +338,7 @@ zpm:    db      'ZPM'
 com:    db      'COM'
 nestmsg: db     'RUNZ80 cannot be nested.$'
 wrong:  db      'RUNZ80 requires CP/M-80 for NEC V20 with Z80 support.$'
-ram:    db      'RUNZ80 requires 84 KiB RAM.$'
+ram:    db      'RUNZ80 requires 85 KiB RAM.$'
 syntax: db      'Usage: RUNZ80 [d:]program[.ZPM|.COM] [arguments]$'
 absent: db      'RUNZ80: program not found.$'
         end

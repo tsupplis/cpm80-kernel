@@ -245,6 +245,37 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                         exposed += showing
                 assert showing, ('cursor left off', keys)
                 return calls, exposed
+            # A key rewrites only the cells from the first byte it changes,
+            # and a move to the right replays only the cells it crosses. Mark
+            # the cells of the line on the screen, press the key, and read
+            # back which marks the editor replaced, and with what.
+            mark = 0xB1
+            text = ';abcdefgh'
+            for keyname in ['Semicolon'] + list(text[1:]):
+                send('key ' + keyname + '\nc 20000')
+            rows = wait(text, at_cursor=True).splitlines()[:24]
+            row = max(index for index, shown in enumerate(rows) if shown.strip())
+            start = row * 80 + len(rows[row].rstrip()) - len(text)
+            for case, before, marked, keyname, kept, written in (
+                    ('append', [], 9, 'i', 9, 'i'),
+                    ('Backspace at end', [], 10, 'Backspace', 9, ' '),
+                    ('Home', [], 9, 'Home', 9, ''),
+                    ('Right', [], 9, 'Right', 0, ';'),
+                    ('insert after the first byte', [], 9, 'x', 1, 'xabcdefgh'),
+                    ('End', [], 10, 'End', 2, 'abcdefgh'),
+                    ('Left', [], 10, 'Left', 10, ''),
+                    ('insert in the middle', ['Left', 'Left'], 10, 'y', 7, 'yfgh'),
+                    ('Delete in the middle', [], 11, 'Delete', 8, 'gh ')):
+                for moved in before:
+                    send('key ' + moved + '\nc 20000')
+                for cell in range(start, start + marked):
+                    send(f'e b800:{2 * cell:x} {mark:x}')
+                send('key ' + keyname + '\nc 20000')
+                wait('')
+                wanted = (bytes([mark]) * kept + written.encode()).ljust(marked, bytes([mark]))
+                shown = (folder / 'screen.bin').read_bytes()[2 * start:2 * (start + len(wanted)):2]
+                assert shown == wanted, (case, shown, wanted)
+            send('key +Ctrl u -Ctrl\nc 20000')
             for keyname in ['a'] * 95 + list('bcdef'):
                 send('key ' + keyname + '\nc 20000')
             wait('bcdef', at_cursor=True)
@@ -255,6 +286,30 @@ def run_case(folder, direct, names, key, expected, format_floppy=None, hd_stage=
                 assert exposed <= 2, (case, calls, exposed)
             calls, exposed = video('bcde', 'Backspace')
             assert calls <= 8, ('Backspace at end', calls, exposed)
+            # From the first row of this two-row command Ctrl-C first goes to
+            # the end: the text stays whole, ^C follows it and the warm start
+            # prompts below it.
+            send('key Home\nc 20000')
+            send('key +Ctrl c -Ctrl\nc 20000')
+            typed = 'a' * 95 + 'bcde'
+            rows = [row.rstrip() for row in wait('A>', at_cursor=True, timeout=8).splitlines()[:24] if row.strip()]
+            # Ctrl-U above left the line on a row indented to the prompt width.
+            assert rows[-3:] == ['  ' + typed[:78], typed[78:] + '^C', 'A>'], rows[-4:]
+            # Ctrl-U and Ctrl-R leave the line the same way: '#' follows the
+            # whole text and the new row starts below it. Ctrl-R keeps the cursor.
+            for keyname in ['b'] * 100 + ['Home', '+Ctrl u -Ctrl', 'u']:
+                send('key ' + keyname + '\nc 20000')
+            rows = [row.rstrip() for row in wait('  u', at_cursor=True, timeout=8).splitlines()[:24] if row.strip()]
+            assert rows[-3:] == ['A>' + 'b' * 78, 'b' * 22 + '#', '  u'], rows[-4:]
+            for keyname in ['Backspace'] + ['c'] * 100 + ['Home', '+Ctrl r -Ctrl', 'x']:
+                send('key ' + keyname + '\nc 20000')
+            rows = [row.rstrip() for row in wait('c' * 23, at_cursor=True, timeout=8).splitlines()[:24] if row.strip()]
+            assert rows[-4:] == ['  ' + 'c' * 78, 'c' * 22 + '#', '  x' + 'c' * 77, 'c' * 23], rows[-5:]
+            # Ctrl-E continues below the whole text, from the first column.
+            for keyname in ['+Ctrl u -Ctrl'] + ['d'] * 100 + ['Home', '+Ctrl e -Ctrl', 'x']:
+                send('key ' + keyname + '\nc 20000')
+            rows = [row.rstrip() for row in wait('d' * 21, at_cursor=True, timeout=8).splitlines()[:24] if row.strip()]
+            assert rows[-4:] == ['  ' + 'd' * 78, 'd' * 22, 'x' + 'd' * 79, 'd' * 21], rows[-5:]
             send('key +Ctrl u -Ctrl\nc 20000')
             command('field80')
             wait('FIELDS>', at_cursor=True)

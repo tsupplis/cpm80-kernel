@@ -6,7 +6,7 @@ Releases include ready-to-boot disk images. The distribution builds from source.
 
 - CP/M-80 boots standalone by default. The optional 8086 selector adds dual boot to an existing [CP/M-816](https://github.com/tsupplis/cpm86-kernel) floppy or hard disk.
 - Both systems run CP/M 2.2 applications. Booting CP/M-80 separately also allows integration and regression testing.
-- The V20/V30 runs 8080 code directly with 80 KiB of RAM. The resident Z80 interpreter requires 84 KiB.
+- The V20/V30 runs 8080 code directly with 81 KiB of RAM. The resident Z80 interpreter requires 85 KiB.
 - Both modes share the CP/M 2.2 BDOS, console, disks and 58.25 KiB TPA.
 - For Turbo Pascal, type `RUNZ80 TURBO`. The launcher is `RUNZ80.COM` on CP/M-80 and `RUNZ80.CMD` on CP/M-816. Use `.ZPM` to distinguish Z80 programs from 8080 programs with the same name.
 - The CCP supports command-line editing, recall and command lookup in user 0.

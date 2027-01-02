@@ -24,11 +24,11 @@
 	cseg
 	include map80.lib
 	include pcio.lib
-	; The loader fixes CS at 0051h. Physical 5000h is the first byte
+	; The loader fixes CS at 0051h. Physical 5400h is the first byte
 ; above the optional Z80 interpreter. With extra RAM we can
 ; use the gap below the 8080 bank for read-ahead. Even an 18-sector
 ; transfer ends below physical 10000h, within one XT DMA page.
-trkseg	equ	0500h
+trkseg	equ	0540h
 trkbuf	equ	(trkseg-0051h)*16
 hdspanmax equ	8		; maximum read-ahead, in 512-byte sectors
 	org	2500h
@@ -51,7 +51,7 @@ entry:	mov	cs:bootdisk,dl
 	mov	si,offset nocpu
 	jmp	reboot
 start:	int	12h
-	cmp	ax,80		; 64K execution bank above the resident image
+	cmp	ax,81		; 64K execution bank above the resident image
 	jae	memory
 	mov	si,offset nomem
 	jmps	stop
@@ -97,7 +97,7 @@ reboot:	call	puts
 	jmpf	cs:dword ptr resetvec
 nocpu	db	0dh,0ah,'Cannot boot CP/M-80, invalid CPU.',0dh,0ah,'Press a key to reboot.',0dh,0ah,0
 resetvec dw	0,0ffffh		; processor reset vector FFFF:0000
-nomem	db	0dh,0ah,'CP/M-80 requires 80K RAM.',0dh,0ah,0
+nomem	db	0dh,0ah,'CP/M-80 requires 81K RAM.',0dh,0ah,0
 	rb	512-(offset $-offset buffer)
 
 run80:
@@ -157,8 +157,8 @@ done:	pop	di
 	pop	ds
 	iret
 
-; At 80 KiB the execution bank covers the optional interpreter. Its
-; code and state fit below trkseg when there is at least 84 KiB.
+; At 81 KiB the execution bank covers the optional interpreter. Its
+; code and state fit below trkseg when there is at least 85 KiB.
 zprobe:	xor	al,al
 	cmp	bank,trkseg
 	jb	zabsent

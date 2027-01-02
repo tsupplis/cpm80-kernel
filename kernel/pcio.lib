@@ -45,7 +45,7 @@ editshow:
 viduser:
 	org	edorg
 editline:
-; Z80 overlay begins above the native area needed by an 80 KiB machine.
-zorg    equ 03af0h
+; Z80 overlay begins above the native area needed by an 81 KiB machine.
+zorg    equ 03ef0h
         org zorg
 zentry:

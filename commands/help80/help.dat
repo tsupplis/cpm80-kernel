@@ -932,7 +932,7 @@
   program name tries .ZPM first, then .COM on the same drive.
   The program file can be up to 56 KiB (448 records). The running
   program has 58.25 KiB of TPA.
-  Requires the V20 CP/M-80 kernel and 84 KiB of conventional RAM.
+  Requires the V20 CP/M-80 kernel and 85 KiB of conventional RAM.
 
   ///1VER80
 

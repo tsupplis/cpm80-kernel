@@ -2,10 +2,10 @@
 from pathlib import Path
 import sys
 
-# GENCMD loads CODE at physical 0051h:0000. On an 80 KiB machine the
-# 64 KiB guest bank begins at 4000h. Only the optional ZCORE interpreter
-# may occupy the following 4 KiB. It runs only with at least 84 KiB RAM.
-BANK = 0x4000 - 0x510
+# GENCMD loads CODE at physical 0051h:0000. On an 81 KiB machine the
+# 64 KiB guest bank begins at 4400h. Only the optional ZCORE interpreter
+# may occupy the following 4 KiB. It runs only with at least 85 KiB RAM.
+BANK = 0x4400 - 0x510
 EOF = b":00000001FF"
 
 
